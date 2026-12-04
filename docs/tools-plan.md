@@ -193,7 +193,7 @@ both OSes.
 architecture.
 
 **Worker (`bpt_ops/extract.py`)**
-- [ ] **4.1** Open the PDF with pypdfium2. Per page:
+- [x] **4.1** Open the PDF with pypdfium2. Per page:
       `page.get_textpage().get_text_range()`. Emit progress per page
       (stage "Extract", unit page).
 - [ ] **4.2** Option `layout`: `"plain"` (pdfium, default) or `"layout"`
