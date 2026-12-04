@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -113,19 +112,6 @@ impl Job {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum OcrMode {
-    /// Error on pages that already have text (ocrmypdf default).
-    Default,
-    /// OCR only pages without text.
-    Skip,
-    /// Replace existing OCR text layers.
-    Redo,
-    /// Rasterize everything and OCR again.
-    Force,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
 pub enum OutputMode {
     /// Next to the original, with a suffix.
     Suffix,
@@ -194,39 +180,6 @@ pub fn default_parallel() -> (u32, u32) {
     // ocrmypdf docs: start with ~sqrt(cpu) processes x sqrt(cpu) jobs.
     let parallel = (cpus as f64).sqrt().round().max(1.0) as u32;
     (parallel, (cpus / parallel).max(1))
-}
-
-/// OCR-only options.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct OcrSettings {
-    pub languages: Vec<String>,
-    pub mode: OcrMode,
-    /// auto | pdfa | pdf
-    pub output_type: String,
-    pub optimize: u8,
-    pub deskew: bool,
-    pub rotate_pages: bool,
-    pub sidecar: bool,
-    /// OCR digitally signed PDFs anyway, invalidating their signatures.
-    pub invalidate_signatures: bool,
-    pub jobs_per_file: u32,
-}
-
-impl Default for OcrSettings {
-    fn default() -> Self {
-        OcrSettings {
-            languages: vec!["eng".into()],
-            mode: OcrMode::Skip,
-            output_type: "auto".into(),
-            optimize: 1,
-            deskew: false,
-            rotate_pages: false,
-            sidecar: false,
-            invalidate_signatures: false,
-            jobs_per_file: default_parallel().1,
-        }
-    }
 }
 
 /// All settings of one tool: its own options plus the shared output and run
@@ -306,28 +259,6 @@ impl SettingsPart for RunSettings {
     }
 }
 
-impl SettingsPart for OcrSettings {
-    fn sanitize(&mut self, _: &OutputRules) {
-        self.jobs_per_file = self.jobs_per_file.clamp(1, 64);
-        self.optimize = self.optimize.min(3);
-        if !matches!(self.output_type.as_str(), "auto" | "pdfa" | "pdf") {
-            self.output_type = "auto".into();
-        }
-        self.languages.retain(|l| !l.trim().is_empty());
-        if self.languages.is_empty() {
-            self.languages.push("eng".into());
-        }
-    }
-}
-
-impl ToolPart for OcrSettings {
-    const OUTPUT: OutputRules = OutputRules {
-        default_suffix: "_ocr",
-        extension: "pdf",
-        allow_replace: true,
-    };
-}
-
 impl<T: ToolPart> ToolSettings<T> {
     pub fn sanitized(mut self) -> Self {
         self.tool.sanitize(&T::OUTPUT);
@@ -346,41 +277,7 @@ impl<T: ToolPart> ToolSettings<T> {
 /// The OCR tool's settings.
 pub type Settings = ToolSettings<OcrSettings>;
 
-impl OcrSettings {
-    /// Keyword arguments for `ocrmypdf.ocr()`.
-    pub fn ocrmypdf_options(&self, sidecar: Option<&std::path::Path>) -> Value {
-        let mode = match self.mode {
-            OcrMode::Default => "default",
-            OcrMode::Skip => "skip",
-            OcrMode::Redo => "redo",
-            OcrMode::Force => "force",
-        };
-        let mut o = json!({
-            "language": self.languages,
-            "mode": mode,
-            "output_type": self.output_type,
-            "optimize": self.optimize,
-            "jobs": self.jobs_per_file,
-            "rotate_pages": self.rotate_pages,
-            // Ghostscript is not shipped: rasterize with pdfium and build
-            // PDF/A with pikepdf. Auto falls back to a plain PDF when the
-            // result can't be validated; strict PDF/A reports a failure.
-            "rasterizer": "pypdfium",
-            "pdfa_backend": "internal",
-        });
-        // ocrmypdf rejects --deskew together with --redo-ocr.
-        if self.deskew && self.mode != OcrMode::Redo {
-            o["deskew"] = json!(true);
-        }
-        if self.invalidate_signatures {
-            o["invalidate_digital_signatures"] = json!(true);
-        }
-        if let Some(s) = sidecar {
-            o["sidecar"] = json!(s);
-        }
-        o
-    }
-}
+pub use crate::tools::ocr::{OcrMode, OcrSettings};
 
 #[cfg(test)]
 mod tests {

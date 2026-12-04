@@ -39,9 +39,15 @@ fn manifest() -> PathBuf {
 
 fn runtime() -> Option<OcrRuntime> {
     let root = manifest().join("resources/runtime");
-    let py = if cfg!(windows) { "python/python.exe" } else { "python/bin/python3" };
+    let py = if cfg!(windows) {
+        "python/python.exe"
+    } else {
+        "python/bin/python3"
+    };
     if !root.join(py).is_file() {
-        eprintln!("SKIP: bundled runtime missing; run scripts/bundle-runtime-macos.sh / -windows.ps1");
+        eprintln!(
+            "SKIP: bundled runtime missing; run scripts/bundle-runtime-macos.sh / -windows.ps1"
+        );
         return None;
     }
     Some(OcrRuntime::from_dirs(
@@ -181,7 +187,10 @@ fn tree_frozen(pid: u32) -> Option<bool> {
 #[cfg(unix)]
 fn tree_states(pid: u32) -> (Option<bool>, Vec<String>) {
     let st = group_states(pid);
-    ((!st.is_empty()).then(|| st.iter().all(|s| s.starts_with('T'))), st)
+    (
+        (!st.is_empty()).then(|| st.iter().all(|s| s.starts_with('T'))),
+        st,
+    )
 }
 
 /// Windows: every thread of the worker process is in the Suspended wait state.
@@ -318,10 +327,7 @@ fn bulk_happy_path() {
 #[test]
 fn pause_suspends_process_tree_and_resume_continues() {
     let Some(rt) = runtime() else { return };
-    let h = Harness::new(
-        rt.clone(),
-        settings(|s| s.run.parallel_files = 2),
-    );
+    let h = Harness::new(rt.clone(), settings(|s| s.run.parallel_files = 2));
     make_pdfs(&rt, h.files.path(), 3, 6, 300, "big");
     h.engine.add_paths(vec![h.files.path().to_path_buf()]);
     h.engine.start().unwrap();
@@ -374,10 +380,7 @@ fn pause_suspends_process_tree_and_resume_continues() {
 #[test]
 fn stop_requeues_in_flight_and_cleans_partials() {
     let Some(rt) = runtime() else { return };
-    let h = Harness::new(
-        rt.clone(),
-        settings(|s| s.run.parallel_files = 2),
-    );
+    let h = Harness::new(rt.clone(), settings(|s| s.run.parallel_files = 2));
     make_pdfs(&rt, h.files.path(), 4, 4, 300, "stop");
     h.engine.add_paths(vec![h.files.path().to_path_buf()]);
     h.engine.start().unwrap();
@@ -408,10 +411,7 @@ fn stop_requeues_in_flight_and_cleans_partials() {
 #[test]
 fn cancel_running_and_queued() {
     let Some(rt) = runtime() else { return };
-    let h = Harness::new(
-        rt.clone(),
-        settings(|s| s.run.parallel_files = 1),
-    );
+    let h = Harness::new(rt.clone(), settings(|s| s.run.parallel_files = 1));
     let inputs = make_pdfs(&rt, h.files.path(), 3, 4, 300, "cancel");
     h.engine.add_paths(inputs);
     h.engine.start().unwrap();
@@ -604,10 +604,7 @@ fn missing_language_pauses_queue_with_fatal_error() {
 #[test]
 fn queue_survives_restart() {
     let Some(rt) = runtime() else { return };
-    let h = Harness::new(
-        rt.clone(),
-        settings(|s| s.run.parallel_files = 1),
-    );
+    let h = Harness::new(rt.clone(), settings(|s| s.run.parallel_files = 1));
     make_pdfs(&rt, h.files.path(), 3, 3, 300, "persist");
     h.engine.add_paths(vec![h.files.path().to_path_buf()]);
     h.engine.start().unwrap();
@@ -657,10 +654,7 @@ fn folder_mode_requires_output_dir() {
 #[test]
 fn reaps_workers_left_stopped_by_a_crash() {
     let Some(rt) = runtime() else { return };
-    let h = Harness::new(
-        rt.clone(),
-        settings(|s| s.run.parallel_files = 1),
-    );
+    let h = Harness::new(rt.clone(), settings(|s| s.run.parallel_files = 1));
     make_pdfs(&rt, h.files.path(), 1, 4, 300, "crash");
     h.engine.add_paths(vec![h.files.path().to_path_buf()]);
     h.engine.start().unwrap();

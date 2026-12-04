@@ -21,14 +21,16 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::sync::Notify;
 
 use crate::model::{ErrorKind, Job, JobStatus, Settings};
-use crate::output::{self, OutputPlan, PlanError};
+use crate::output::{OutputPlan, PlanError};
 use crate::proc::{self, KeepAwake};
 use crate::runtime::OcrRuntime;
+use crate::tool::{ExitOutcome, Tool, WorkerExit};
+use crate::tools::ocr::Ocr;
 
 const LOG_CAP: usize = 400;
 const FLUSH_EVERY: Duration = Duration::from_millis(150);
@@ -160,36 +162,6 @@ fn push_capped(q: &mut VecDeque<String>, line: String, cap: usize) {
         q.pop_front();
     }
     q.push_back(line);
-}
-
-/// Map ocrmypdf stage progress onto one overall 0..1 bar.
-fn stage_span(desc: &str) -> (f64, f64) {
-    match desc {
-        "Scanning contents" => (0.0, 0.08),
-        "OCR" | "Image processing" | "hOCR" => (0.08, 0.85),
-        "Grafting hOCR to PDF" => (0.85, 0.9),
-        _ => (0.9, 0.99),
-    }
-}
-
-fn is_pdf(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
-        && !path
-            .file_name()
-            .is_some_and(|n| n.to_string_lossy().starts_with('.'))
-        && !output::is_partial_file(path)
-}
-
-fn has_pdf_magic(path: &Path) -> bool {
-    use std::io::Read;
-    let mut buf = [0u8; 1024];
-    let Ok(mut f) = std::fs::File::open(path) else {
-        return false;
-    };
-    let n = f.read(&mut buf).unwrap_or(0);
-    // The header may be preceded by junk; PDF readers accept it within 1 KB.
-    buf[..n].windows(5).any(|w| w == b"%PDF-")
 }
 
 impl Engine {
@@ -353,12 +325,12 @@ impl Engine {
                     })
                 {
                     let Ok(e) = e else { continue };
-                    if e.file_type().is_file() && is_pdf(e.path()) {
+                    if e.file_type().is_file() && Ocr::accepts(e.path()) {
                         found.push((e.into_path(), base.clone()));
                     }
                 }
             } else if p.is_file() {
-                if is_pdf(&p) {
+                if Ocr::accepts(&p) {
                     let base = p.parent().map(Path::to_path_buf).unwrap_or_default();
                     found.push((p, base));
                 } else {
@@ -373,7 +345,7 @@ impl Engine {
             .filter_map(|(path, base)| {
                 let path = dunce::canonicalize(&path).unwrap_or(path);
                 let base = dunce::canonicalize(&base).unwrap_or(base);
-                if !has_pdf_magic(&path) {
+                if !Ocr::sniff(&path) {
                     ignored += 1;
                     return None;
                 }
@@ -642,7 +614,7 @@ impl Engine {
             .values()
             .map(|p| p.plan.final_path.clone())
             .collect();
-        let plan = match output::plan(&job, &g.settings, &taken) {
+        let plan = match Ocr::plan(&job, &g.settings, &taken) {
             Ok(p) => p,
             Err(PlanError::Exists(p)) => {
                 let name = p
@@ -670,11 +642,7 @@ impl Engine {
             );
         }
 
-        let spec = json!({
-            "input": job.input,
-            "output": plan.partial_path,
-            "options": g.settings.tool.ocrmypdf_options(plan.sidecar_partial.as_deref()),
-        });
+        let spec = Ocr::worker_spec(&job, &plan, &g.settings);
         let mut cmd = rt.command(&rt.python);
         cmd.arg(&rt.worker)
             .arg(spec.to_string())
@@ -691,7 +659,7 @@ impl Engine {
                     g,
                     JobStatus::Failed,
                     Some(ErrorKind::Crashed),
-                    format!("Could not start OCR worker: {e}"),
+                    format!("Could not start the {} worker: {e}", Ocr::NAME),
                 );
             }
         };
@@ -792,7 +760,7 @@ impl Engine {
                 {
                     j.pages = Some(j.pages.unwrap_or(0).max(t as u32));
                 }
-                let (start, _) = stage_span(&desc);
+                let (start, _) = Ocr::stage_span(&desc);
                 j.progress = j.progress.max(start);
                 j.stage = Some(desc);
                 j.stage_total = total.filter(|t| *t > 0.0);
@@ -803,7 +771,7 @@ impl Engine {
                 let total = v["total"].as_f64().filter(|t| *t > 0.0).or(j.stage_total);
                 j.stage_current = cur;
                 if let (Some(t), Some(desc)) = (total, j.stage.as_deref()) {
-                    let (a, b) = stage_span(desc);
+                    let (a, b) = Ocr::stage_span(desc);
                     j.progress = j.progress.max(a + (b - a) * (cur / t).clamp(0.0, 1.0));
                 }
             }
@@ -862,17 +830,6 @@ impl Engine {
         j.finished_at = Some(now_ms());
         j.stage = None;
 
-        let detail = |fallback: &str| -> String {
-            let from_done = p
-                .done
-                .as_ref()
-                .map(|d| d.1.clone())
-                .filter(|m| !m.is_empty());
-            from_done
-                .or_else(|| p.last_errors.back().cloned())
-                .unwrap_or_else(|| fallback.to_string())
-        };
-
         // (retryable, kind, message)
         let failure: Option<(bool, ErrorKind, String)> = match p.kill {
             Some(KillReason::Requeue) => {
@@ -893,115 +850,65 @@ impl Engine {
                 format!("No progress for {stall} min — stopped"),
             )),
             None => {
-                let code = p
-                    .done
-                    .as_ref()
-                    .map(|d| d.0)
-                    .or_else(|| status.and_then(|s| s.code()));
-                // Strict PDF/A with the internal backend exits 10 without
-                // writing anything; without a partial file it is a failure.
-                let pdfa_unconverted =
-                    code == Some(10) && !p.plan.partial_path.is_file();
-                match code {
-                    Some(10) if pdfa_unconverted => Some((
-                        false,
-                        ErrorKind::Other,
-                        "Can't be made into valid PDF/A — choose Auto or Plain PDF format".into(),
-                    )),
-                    Some(0) | Some(10) => match p.plan.commit(&j.input) {
+                #[cfg(unix)]
+                let signal = {
+                    use std::os::unix::process::ExitStatusExt;
+                    status.and_then(|s| s.signal())
+                };
+                #[cfg(not(unix))]
+                let signal: Option<i32> = None;
+                let (done_code, done_msg) = p.done.clone().unzip();
+                let exit = WorkerExit {
+                    code: done_code.or_else(|| status.and_then(|s| s.code())),
+                    signal,
+                    detail: done_msg
+                        .filter(|m| !m.is_empty())
+                        .or_else(|| p.last_errors.back().cloned()),
+                    extra: None,
+                    artifacts: Vec::new(),
+                };
+                match Ocr::map_exit(&exit, &p.plan) {
+                    ExitOutcome::Done { message, extra } => match p.plan.commit(&j.input) {
                         Ok(note) => {
                             j.status = JobStatus::Done;
                             j.progress = 1.0;
                             j.output = Some(p.plan.final_path.clone());
                             j.output_size =
                                 std::fs::metadata(&p.plan.final_path).ok().map(|m| m.len());
-                            j.message = if code == Some(10) {
-                                Some("Saved as regular PDF (PDF/A conversion failed)".into())
-                            } else {
-                                note
-                            };
+                            j.message = message.or(note);
+                            let _ = extra;
                             None
                         }
                         Err(e) => Some((true, ErrorKind::OutputError, e)),
                     },
-                    Some(6) => {
+                    ExitOutcome::Skipped {
+                        kind,
+                        message,
+                        extra: _,
+                    } => {
                         p.plan.discard();
                         j.status = JobStatus::Skipped;
-                        j.error_kind = Some(ErrorKind::AlreadyHasText);
-                        j.message = Some(
-                            "Already has text (choose Skip/Redo/Force mode to process it)".into(),
-                        );
+                        j.error_kind = Some(kind);
+                        j.message = Some(message);
                         None
                     }
-                    // Worker-specific code: input has a digital signature.
-                    Some(20) => {
-                        p.plan.discard();
-                        j.status = JobStatus::Skipped;
-                        j.error_kind = Some(ErrorKind::DigitallySigned);
-                        j.message = Some(
-                            "Digitally signed — turn on “Process signed PDFs” to OCR it (breaks the signature)"
-                                .into(),
-                        );
-                        None
-                    }
-                    Some(8) => Some((
-                        false,
-                        ErrorKind::Encrypted,
-                        "Encrypted or password-protected PDF".into(),
-                    )),
-                    Some(2) => Some((
-                        false,
-                        ErrorKind::InvalidInput,
-                        detail("Invalid or unsupported PDF"),
-                    )),
-                    Some(1) | Some(9) => Some((
-                        false,
-                        ErrorKind::Other,
-                        format!("Invalid OCR settings: {}", detail("bad arguments")),
-                    )),
-                    Some(3) => {
-                        let m = detail("A required OCR component is missing");
+                    ExitOutcome::Failed {
+                        retryable,
+                        kind,
+                        message,
+                    } => Some((retryable, kind, message)),
+                    ExitOutcome::Fatal { message } => {
                         // Every remaining file would fail the same way: stop and tell the user.
                         p.plan.discard();
                         j.reset_to_queued();
                         j.attempts = j.attempts.saturating_sub(1);
-                        j.message = Some(m.clone());
+                        j.message = Some(message.clone());
                         if g.state == QueueState::Running {
                             g.state = QueueState::Paused;
                         }
-                        g.fatal = Some(m);
+                        g.fatal = Some(message);
                         g.meta_changed = true;
                         None
-                    }
-                    Some(4) => Some((
-                        true,
-                        ErrorKind::OutputError,
-                        detail("Output PDF failed validation"),
-                    )),
-                    Some(5) => Some((true, ErrorKind::OutputError, detail("File access error"))),
-                    Some(c) => Some((
-                        true,
-                        ErrorKind::Other,
-                        format!("{} (exit {c})", detail("OCR failed")),
-                    )),
-                    None => {
-                        #[cfg(unix)]
-                        let sig = {
-                            use std::os::unix::process::ExitStatusExt;
-                            status.and_then(|s| s.signal())
-                        };
-                        #[cfg(not(unix))]
-                        let sig: Option<i32> = None;
-                        Some((
-                            true,
-                            ErrorKind::Crashed,
-                            match sig {
-                                Some(s) => {
-                                    format!("Worker crashed (signal {s}) — possibly out of memory")
-                                }
-                                None => "Worker exited unexpectedly".into(),
-                            },
-                        ))
                     }
                 }
             }
@@ -1164,6 +1071,7 @@ fn json_of<T: Serialize>(v: &T) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     /// A state file written by v0.1 (copied from a real install, paths
     /// anonymised): the new settings layout must read it and write back the

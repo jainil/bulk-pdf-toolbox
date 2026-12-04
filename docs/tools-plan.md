@@ -72,7 +72,7 @@ its existing `tests/queue.rs` unchanged apart from the API rename.
       fn cpu_weight(s: &Self::Settings) -> u32 { 1 } // OCR: jobs_per_file
   }
   ```
-- [ ] **1.6** Move the OCR specifics out of `engine.rs` into `tools/ocr.rs`:
+- [x] **1.6** Move the OCR specifics out of `engine.rs` into `tools/ocr.rs`:
       `ocrmypdf_options`, the exit-code `match` in `on_exit` (codes 0/10/6/20/8/2/1/9…),
       `stage_span`, and the PDF/A-unconverted check.
 - [ ] **1.7** Make `Engine<T: Tool>` generic. Keep the shared parts in the engine:

@@ -138,13 +138,14 @@ impl KeepAwake {
         {
             if on && self.stop.is_none() {
                 let (tx, rx) = std::sync::mpsc::channel::<()>();
-                let spawned = std::thread::Builder::new()
-                    .name("keep-awake".into())
-                    .spawn(move || {
-                        win::keep_awake(true);
-                        let _ = rx.recv();
-                        win::keep_awake(false);
-                    });
+                let spawned =
+                    std::thread::Builder::new()
+                        .name("keep-awake".into())
+                        .spawn(move || {
+                            win::keep_awake(true);
+                            let _ = rx.recv();
+                            win::keep_awake(false);
+                        });
                 if spawned.is_ok() {
                     self.stop = Some(tx);
                 }

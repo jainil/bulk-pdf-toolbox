@@ -1,6 +1,6 @@
 //! Where does each job's output go, and how is it committed safely.
 //!
-//! ocrmypdf always writes to a hidden `.partial` file in the destination
+//! Workers always write to a hidden `.partial` file in the destination
 //! folder; only a fully successful run is renamed into place, so a crash,
 //! kill or power loss never leaves a truncated PDF under the real name.
 
@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::model::{ConflictPolicy, Job, OcrSettings, OutputMode, Settings, ToolPart};
+use crate::model::{ConflictPolicy, Job, OutputMode, OutputRules, OutputSettings};
 
 pub const PARTIAL_MARKER: &str = ".bpt-partial";
 
@@ -42,19 +42,20 @@ pub fn is_partial_file(p: &Path) -> bool {
         .is_some_and(|n| n.to_string_lossy().contains(PARTIAL_MARKER))
 }
 
-fn desired_path(job: &Job, s: &Settings) -> Result<PathBuf, PlanError> {
+fn desired_path(job: &Job, s: &OutputSettings, rules: &OutputRules) -> Result<PathBuf, PlanError> {
     let input = &job.input;
+    let ext = rules.extension;
     let stem = input
         .file_stem()
         .unwrap_or_default()
         .to_string_lossy()
         .to_string();
-    match s.output.output_mode {
+    let suffixed = |suffix: &str| input.with_file_name(format!("{stem}{suffix}.{ext}"));
+    match s.output_mode {
         OutputMode::Replace => Ok(input.clone()),
-        OutputMode::Suffix => Ok(input.with_file_name(format!("{stem}{}.pdf", s.output.suffix))),
+        OutputMode::Suffix => Ok(suffixed(&s.suffix)),
         OutputMode::Folder => {
             let dir = s
-                .output
                 .output_dir
                 .as_ref()
                 .ok_or_else(|| PlanError::Other("No output folder selected".into()))?;
@@ -62,31 +63,35 @@ fn desired_path(job: &Job, s: &Settings) -> Result<PathBuf, PlanError> {
                 .strip_prefix(&job.base_dir)
                 .map(Path::to_path_buf)
                 .unwrap_or_else(|_| PathBuf::from(input.file_name().unwrap_or_default()));
-            let out = dir.join(rel).with_extension("pdf");
+            let out = dir.join(rel).with_extension(ext);
             if out == *input {
                 // Output folder == source folder: don't clobber the original.
-                return Ok(input.with_file_name(format!("{stem}{}.pdf", s.suffix_or_default())));
+                let suffix = if s.suffix.is_empty() {
+                    rules.default_suffix
+                } else {
+                    &s.suffix
+                };
+                return Ok(suffixed(if suffix.is_empty() { "_out" } else { suffix }));
             }
             Ok(out)
         }
     }
 }
 
-impl Settings {
-    fn suffix_or_default(&self) -> &str {
-        if self.output.suffix.is_empty() {
-            <OcrSettings as ToolPart>::OUTPUT.default_suffix
-        } else {
-            &self.output.suffix
-        }
-    }
-}
-
+/// Plan a single output file (plus an optional `.txt` sidecar).
+///
 /// `taken` contains outputs reserved by jobs currently running, so two inputs
 /// that map to the same name never race each other.
-pub fn plan(job: &Job, s: &Settings, taken: &HashSet<PathBuf>) -> Result<OutputPlan, PlanError> {
-    let desired = desired_path(job, s)?;
-    let replace_original = s.output.output_mode == OutputMode::Replace;
+pub fn plan(
+    job: &Job,
+    s: &OutputSettings,
+    rules: &OutputRules,
+    sidecar: bool,
+    taken: &HashSet<PathBuf>,
+) -> Result<OutputPlan, PlanError> {
+    let desired = desired_path(job, s, rules)?;
+    let ext = rules.extension;
+    let replace_original = s.output_mode == OutputMode::Replace;
 
     let final_path = if replace_original {
         desired
@@ -95,7 +100,7 @@ pub fn plan(job: &Job, s: &Settings, taken: &HashSet<PathBuf>) -> Result<OutputP
         if !busy(&desired) {
             desired
         } else {
-            match s.output.conflict {
+            match s.conflict {
                 ConflictPolicy::Overwrite if !taken.contains(&desired) && desired != job.input => {
                     desired
                 }
@@ -109,7 +114,7 @@ pub fn plan(job: &Job, s: &Settings, taken: &HashSet<PathBuf>) -> Result<OutputP
                         .to_string_lossy()
                         .to_string();
                     (1..10_000)
-                        .map(|n| desired.with_file_name(format!("{stem} ({n}).pdf")))
+                        .map(|n| desired.with_file_name(format!("{stem} ({n}).{ext}")))
                         .find(|p| !busy(p))
                         .ok_or_else(|| {
                             PlanError::Other("Could not find a free output name".into())
@@ -119,7 +124,7 @@ pub fn plan(job: &Job, s: &Settings, taken: &HashSet<PathBuf>) -> Result<OutputP
         }
     };
 
-    let (sidecar_final, sidecar_partial) = if s.tool.sidecar {
+    let (sidecar_final, sidecar_partial) = if sidecar {
         (
             Some(with_ext(&final_path, "txt")),
             Some(partial_for(&final_path, job.id, "txt")),
@@ -128,7 +133,7 @@ pub fn plan(job: &Job, s: &Settings, taken: &HashSet<PathBuf>) -> Result<OutputP
         (None, None)
     };
     Ok(OutputPlan {
-        partial_path: partial_for(&final_path, job.id, "pdf"),
+        partial_path: partial_for(&final_path, job.id, ext),
         final_path,
         sidecar_final,
         sidecar_partial,
@@ -156,9 +161,9 @@ impl OutputPlan {
     /// if something unusual happened (e.g. original kept instead of trashed).
     pub fn commit(&self, input: &Path) -> Result<Option<String>, String> {
         let meta = fs::metadata(&self.partial_path)
-            .map_err(|e| format!("ocrmypdf reported success but output is missing: {e}"))?;
+            .map_err(|e| format!("the worker reported success but its output is missing: {e}"))?;
         if meta.len() == 0 {
-            return Err("ocrmypdf produced an empty file".into());
+            return Err("the worker produced an empty file".into());
         }
         let mut note = None;
         if self.replace_original
@@ -201,8 +206,15 @@ impl OutputPlan {
 mod tests {
     use super::*;
 
+    use crate::model::{Settings, ToolPart};
+    use crate::tools::ocr::OcrSettings;
+
     fn job(input: &Path, base: &Path) -> Job {
         Job::new(7, input.to_path_buf(), base.to_path_buf(), 0)
+    }
+
+    fn plan(job: &Job, s: &Settings, taken: &HashSet<PathBuf>) -> Result<OutputPlan, PlanError> {
+        super::plan(job, &s.output, &OcrSettings::OUTPUT, s.tool.sidecar, taken)
     }
 
     #[test]

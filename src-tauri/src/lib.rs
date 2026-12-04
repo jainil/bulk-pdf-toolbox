@@ -4,6 +4,7 @@ pub mod output;
 pub mod proc;
 pub mod runtime;
 pub mod tool;
+pub mod tools;
 
 use std::path::PathBuf;
 use std::sync::Arc;

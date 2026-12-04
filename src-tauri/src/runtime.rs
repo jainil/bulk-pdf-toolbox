@@ -91,7 +91,11 @@ pub fn locate(app: &AppHandle) -> Result<OcrRuntime, String> {
     }
     Err(format!(
         "Bundled OCR runtime not found. Run scripts/bundle-runtime-{}. Looked in: {}",
-        if cfg!(windows) { "windows.ps1" } else { "macos.sh" },
+        if cfg!(windows) {
+            "windows.ps1"
+        } else {
+            "macos.sh"
+        },
         tried.join(", ")
     ))
 }
@@ -213,10 +217,10 @@ impl OcrRuntime {
             self.version_of(self.root.join("bin").join(tess_name), &["--version"]),
         );
         let missing: Vec<&str> = [("ocrmypdf", &ocr), ("Tesseract", &tess)]
-        .iter()
-        .filter(|(_, v)| v.is_none())
-        .map(|(n, _)| *n)
-        .collect();
+            .iter()
+            .filter(|(_, v)| v.is_none())
+            .map(|(n, _)| *n)
+            .collect();
         RuntimeInfo {
             ok: missing.is_empty(),
             root: Some(self.root.display().to_string()),
