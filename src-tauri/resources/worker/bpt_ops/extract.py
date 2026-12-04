@@ -88,7 +88,8 @@ def page_texts_layout(path: str, progress: Progress) -> list[str]:
 
 
 def normalize(text: str, dehyphenate: bool) -> str:
-    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    # pdfium ends lines with \r\n; a lone \r is noise (dropped below).
+    text = text.replace("\r\n", "\n")
     # Restore the hyphen; joining is decided below, by the same rule for
     # both readers.
     text = text.replace(PDFIUM_LINE_HYPHEN, "-\n")

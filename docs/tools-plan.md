@@ -220,7 +220,7 @@ architecture.
       `add_paths("ocr", …)` and switches tabs. This is the first cross-tool action.
 
 **Tests**
-- [ ] **4.11** e2e: text PDF, scanned (image-only) PDF → NoText, mixed → warning
+- [x] **4.11** e2e: text PDF, scanned (image-only) PDF → NoText, mixed → warning
       count, encrypted, corrupt, Unicode (Hindi/Gujarati fixture, checking that
       ligatures come out right), and pause/resume on a 300-page file.
 
