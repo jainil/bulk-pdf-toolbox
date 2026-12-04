@@ -292,3 +292,5 @@ h1, h2, h3, h4, p, dl, dd { margin: 0; }
 @media (max-width: 1080px) {
   .settings { position: absolute; right: var(--gap); top: 72px; bottom: var(--gap); box-shadow: var(--shadow); z-index: 10; }
 }
+.radio-list label:has(small) { align-items: flex-start; }
+.radio-list label:has(small) input { margin-top: 2px; }

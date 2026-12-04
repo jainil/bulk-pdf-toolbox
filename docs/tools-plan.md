@@ -298,7 +298,7 @@ architecture.
 **Rust / UI**
 - [x] **5.7** `tools/compress.rs`: settings, map `6` → Skipped
       `NoSavings`, and `extra.savedBytes`.
-- [ ] **5.8** Columns: `Before → After (-43%)`. Header total: "Saved 1.2 GB
+- [x] **5.8** Columns: `Before → After (-43%)`. Header total: "Saved 1.2 GB
       across 340 files".
 - [x] **5.9** Default output: suffix `_compressed`.
 

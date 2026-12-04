@@ -20,7 +20,10 @@ const DEFAULTS: Record<ToolId, Record<string, unknown>> = {
     sidecar: false, invalidateSignatures: false, jobsPerFile: 3, ...out("_ocr"), ...run,
   },
   extract: { layout: "plain", pageSeparator: "formfeed", lineEndings: "lf", dehyphenate: false, ...out(""), ...run },
-  compress: { ...out("_compressed"), ...run },
+  compress: {
+    preset: "balanced", targetDpi: 150, jpegQuality: 75, pngquant: true, pngquantQuality: [65, 80],
+    removeMetadata: false, removeThumbnails: true, invalidateSignatures: false, ...out("_compressed"), ...run,
+  },
   split: { ...out(""), ...run },
   merge: { ...out(""), ...run },
 };
@@ -59,6 +62,10 @@ function finish(tool: ToolId, j: Job) {
   j.stage = null;
   j.pages ??= 3 + (j.id % 9);
   switch (tool) {
+    case "compress":
+      j.output = j.input.replace(/\.pdf$/, "_compressed.pdf");
+      j.outputSize = Math.round(j.sizeBytes * (0.3 + (j.id % 5) * 0.12));
+      break;
     case "extract":
       j.output = j.input.replace(/\.pdf$/, ".txt");
       j.outputSize = Math.round(j.sizeBytes * 0.02);
@@ -86,6 +93,14 @@ function seed() {
   add(ocr, mk("nda_signed.pdf", "skipped", { errorKind: "digitally_signed", message: "Digitally signed — turn on “Process signed PDFs” to OCR it (breaks the signature)" }));
   add(ocr, mk("scan_broken.pdf", "failed", { attempts: 2, errorKind: "invalid_input", message: "Invalid or unsupported PDF: unable to find trailer dictionary" }));
   for (let i = 0; i < 3; i++) add(ocr, mk(`board_minutes_${i + 1}.pdf`, "running", { stage: "OCR", stageTotal: 12, pages: 12 }));
+  const cx = queue("compress");
+  for (let i = 0; i < 5; i++) {
+    const j = mk(`scan_${i}.pdf`, "queued");
+    j.sizeBytes *= 12;
+    if (i < 3) finish("compress", j);
+    add(cx, j);
+  }
+  add(cx, mk("tiny.pdf", "skipped", { errorKind: "no_savings", message: "Already optimized — compressing wouldn't make it smaller" }));
   const ex = queue("extract");
   for (let i = 0; i < 6; i++) {
     const j = mk(`report_${i}.pdf`, "queued");

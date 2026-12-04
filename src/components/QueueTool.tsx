@@ -67,6 +67,8 @@ export interface QueueToolProps<S extends RunSettings> extends ToolProps {
   /** Columns between name and status (default: pages, size). */
   columns?: Column[];
   rowActions?: (j: Job) => ReactNode;
+  /** Extra text in the progress summary (e.g. "Saved 1.2 GB across 340 files"). */
+  summary?: (jobs: Job[]) => ReactNode;
 }
 
 export function QueueTool<S extends RunSettings>({
@@ -79,6 +81,7 @@ export function QueueTool<S extends RunSettings>({
   accept,
   columns,
   rowActions,
+  summary,
   active,
   onStatus,
 }: QueueToolProps<S>) {
@@ -363,6 +366,7 @@ export function QueueTool<S extends RunSettings>({
                   </span>
                 )}
                 {stats.c.failed > 0 && <span className="pill failed">{stats.c.failed} failed</span>}
+                {summary?.(jobs)}
                 {state === "running" && stats.eta != null && <span className="muted">~{duration(stats.eta)} left</span>}
                 {state === "paused" && !suspendable && stats.c.running > 0 && (
                   <span className="muted">Pausing — waiting for current files to finish</span>

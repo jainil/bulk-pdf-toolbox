@@ -93,6 +93,17 @@ export interface ExtractSettings extends OutputSettings, RunSettings {
   dehyphenate: boolean;
 }
 
+export interface CompressSettings extends OutputSettings, RunSettings {
+  preset: "lossless" | "balanced" | "strong" | "custom";
+  targetDpi: number;
+  jpegQuality: number;
+  pngquant: boolean;
+  pngquantQuality: [number, number];
+  removeMetadata: boolean;
+  removeThumbnails: boolean;
+  invalidateSignatures: boolean;
+}
+
 export interface Meta<S = Settings> {
   state: QueueState;
   fatal: string | null;
