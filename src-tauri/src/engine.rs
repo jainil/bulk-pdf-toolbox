@@ -25,12 +25,11 @@ use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::sync::Notify;
 
-use crate::model::{ErrorKind, Job, JobStatus, Settings};
+use crate::model::{ErrorKind, Job, JobStatus, ToolSettings};
 use crate::output::{OutputPlan, PlanError};
 use crate::proc::{self, KeepAwake};
 use crate::runtime::OcrRuntime;
 use crate::tool::{ExitOutcome, Tool, WorkerExit};
-use crate::tools::ocr::Ocr;
 
 const LOG_CAP: usize = 400;
 const FLUSH_EVERY: Duration = Duration::from_millis(150);
@@ -63,12 +62,12 @@ struct Proc {
     last_errors: VecDeque<String>,
 }
 
-struct Inner {
+struct Inner<T: Tool> {
     jobs: IndexMap<u64, Job>,
     logs: HashMap<u64, VecDeque<String>>,
     procs: HashMap<u64, Proc>,
     state: QueueState,
-    settings: Settings,
+    settings: ToolSettings<T::Settings>,
     next_id: u64,
     fatal: Option<String>,
     changed: HashSet<u64>,
@@ -82,9 +81,9 @@ struct Inner {
 }
 
 #[derive(Serialize, Deserialize)]
-struct Persisted {
+struct Persisted<S> {
     version: u32,
-    settings: Settings,
+    settings: S,
     jobs: Vec<Job>,
     next_id: u64,
     state: QueueState,
@@ -97,17 +96,17 @@ struct Persisted {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Meta {
+pub struct Meta<S> {
     pub state: QueueState,
     pub fatal: Option<String>,
-    pub settings: Settings,
+    pub settings: S,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Snapshot {
+pub struct Snapshot<S> {
     #[serde(flatten)]
-    pub meta: Meta,
+    pub meta: Meta<S>,
     pub jobs: Vec<Job>,
 }
 
@@ -142,8 +141,8 @@ pub trait EventSink: Send + Sync + 'static {
     fn attention(&self) {}
 }
 
-pub struct Engine {
-    inner: Mutex<Inner>,
+pub struct Engine<T: Tool> {
+    inner: Mutex<Inner<T>>,
     notify: Notify,
     sink: Box<dyn EventSink>,
     runtime: RwLock<Result<OcrRuntime, String>>,
@@ -164,7 +163,7 @@ fn push_capped(q: &mut VecDeque<String>, line: String, cap: usize) {
     q.push_back(line);
 }
 
-impl Engine {
+impl<T: Tool> Engine<T> {
     pub fn new(
         sink: impl EventSink,
         dir: PathBuf,
@@ -178,7 +177,7 @@ impl Engine {
             logs: HashMap::new(),
             procs: HashMap::new(),
             state: QueueState::Idle,
-            settings: Settings::default(),
+            settings: T::default_settings(),
             next_id: 1,
             fatal: None,
             changed: HashSet::new(),
@@ -192,14 +191,14 @@ impl Engine {
 
         if let Some(p) = std::fs::read(&state_file)
             .ok()
-            .and_then(|b| serde_json::from_slice::<Persisted>(&b).ok())
+            .and_then(|b| serde_json::from_slice::<Persisted<Value>>(&b).ok())
         {
             for (pgid, partial) in &p.in_flight {
                 proc::reap_stale_worker(*pgid);
                 let _ = std::fs::remove_file(partial);
                 let _ = std::fs::remove_file(partial.with_extension("txt"));
             }
-            inner.settings = p.settings.sanitized();
+            inner.settings = load_settings::<T>(p.settings);
             inner.next_id = p.next_id.max(1);
             let mut pending = false;
             for mut j in p.jobs {
@@ -227,7 +226,7 @@ impl Engine {
         })
     }
 
-    fn lock(&self) -> MutexGuard<'_, Inner> {
+    fn lock(&self) -> MutexGuard<'_, Inner<T>> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -271,7 +270,7 @@ impl Engine {
 
     // ------------------------------------------------------------ public API
 
-    pub fn snapshot(&self) -> Snapshot {
+    pub fn snapshot(&self) -> Snapshot<ToolSettings<T::Settings>> {
         let g = self.lock();
         Snapshot {
             meta: meta_of(&g),
@@ -296,7 +295,7 @@ impl Engine {
         !self.lock().procs.is_empty()
     }
 
-    pub fn set_settings(&self, s: Settings) {
+    pub fn set_settings(&self, s: ToolSettings<T::Settings>) {
         let mut g = self.lock();
         g.settings = s.sanitized();
         // No meta echo: the UI already holds these values and an echo would
@@ -325,12 +324,12 @@ impl Engine {
                     })
                 {
                     let Ok(e) = e else { continue };
-                    if e.file_type().is_file() && Ocr::accepts(e.path()) {
+                    if e.file_type().is_file() && T::accepts(e.path()) {
                         found.push((e.into_path(), base.clone()));
                     }
                 }
             } else if p.is_file() {
-                if Ocr::accepts(&p) {
+                if T::accepts(&p) {
                     let base = p.parent().map(Path::to_path_buf).unwrap_or_default();
                     found.push((p, base));
                 } else {
@@ -345,7 +344,7 @@ impl Engine {
             .filter_map(|(path, base)| {
                 let path = dunce::canonicalize(&path).unwrap_or(path);
                 let base = dunce::canonicalize(&base).unwrap_or(base);
-                if !Ocr::sniff(&path) {
+                if !T::sniff(&path) {
                     ignored += 1;
                     return None;
                 }
@@ -588,11 +587,11 @@ impl Engine {
         g.keep_awake.set(awake);
     }
 
-    fn launch(self: &Arc<Self>, g: &mut Inner, rt: &OcrRuntime, id: u64) {
+    fn launch(self: &Arc<Self>, g: &mut Inner<T>, rt: &OcrRuntime, id: u64) {
         let job = g.jobs[&id].clone();
         g.changed.insert(id);
 
-        let finish = |g: &mut Inner, status: JobStatus, kind: Option<ErrorKind>, msg: String| {
+        let finish = |g: &mut Inner<T>, status: JobStatus, kind: Option<ErrorKind>, msg: String| {
             let j = g.jobs.get_mut(&id).unwrap();
             j.status = status;
             j.error_kind = kind;
@@ -614,7 +613,7 @@ impl Engine {
             .values()
             .map(|p| p.plan.final_path.clone())
             .collect();
-        let plan = match Ocr::plan(&job, &g.settings, &taken) {
+        let plan = match T::plan(&job, &g.settings, &taken) {
             Ok(p) => p,
             Err(PlanError::Exists(p)) => {
                 let name = p
@@ -642,7 +641,7 @@ impl Engine {
             );
         }
 
-        let spec = Ocr::worker_spec(&job, &plan, &g.settings);
+        let spec = T::worker_spec(&job, &plan, &g.settings);
         let mut cmd = rt.command(&rt.python);
         cmd.arg(&rt.worker)
             .arg(spec.to_string())
@@ -659,7 +658,7 @@ impl Engine {
                     g,
                     JobStatus::Failed,
                     Some(ErrorKind::Crashed),
-                    format!("Could not start the {} worker: {e}", Ocr::NAME),
+                    format!("Could not start the {} worker: {e}", T::NAME),
                 );
             }
         };
@@ -760,7 +759,7 @@ impl Engine {
                 {
                     j.pages = Some(j.pages.unwrap_or(0).max(t as u32));
                 }
-                let (start, _) = Ocr::stage_span(&desc);
+                let (start, _) = T::stage_span(&desc);
                 j.progress = j.progress.max(start);
                 j.stage = Some(desc);
                 j.stage_total = total.filter(|t| *t > 0.0);
@@ -771,7 +770,7 @@ impl Engine {
                 let total = v["total"].as_f64().filter(|t| *t > 0.0).or(j.stage_total);
                 j.stage_current = cur;
                 if let (Some(t), Some(desc)) = (total, j.stage.as_deref()) {
-                    let (a, b) = Ocr::stage_span(desc);
+                    let (a, b) = T::stage_span(desc);
                     j.progress = j.progress.max(a + (b - a) * (cur / t).clamp(0.0, 1.0));
                 }
             }
@@ -867,7 +866,7 @@ impl Engine {
                     extra: None,
                     artifacts: Vec::new(),
                 };
-                match Ocr::map_exit(&exit, &p.plan) {
+                match T::map_exit(&exit, &p.plan) {
                     ExitOutcome::Done { message, extra } => match p.plan.commit(&j.input) {
                         Ok(note) => {
                             j.status = JobStatus::Done;
@@ -1009,7 +1008,7 @@ impl Engine {
     }
 }
 
-fn resume_locked(g: &mut Inner) {
+fn resume_locked<T: Tool>(g: &mut Inner<T>) {
     g.state = QueueState::Running;
     let ids: Vec<u64> = g.procs.keys().copied().collect();
     for id in ids {
@@ -1025,7 +1024,7 @@ fn resume_locked(g: &mut Inner) {
     }
 }
 
-fn meta_of(g: &Inner) -> Meta {
+fn meta_of<T: Tool>(g: &Inner<T>) -> Meta<ToolSettings<T::Settings>> {
     Meta {
         state: g.state,
         fatal: g.fatal.clone(),
@@ -1033,7 +1032,7 @@ fn meta_of(g: &Inner) -> Meta {
     }
 }
 
-fn persist_json(g: &Inner) -> Vec<u8> {
+fn persist_json<T: Tool>(g: &Inner<T>) -> Vec<u8> {
     let p = Persisted {
         version: 1,
         settings: g.settings.clone(),
@@ -1047,6 +1046,18 @@ fn persist_json(g: &Inner) -> Vec<u8> {
             .collect(),
     };
     serde_json::to_vec(&p).unwrap_or_default()
+}
+
+/// Settings from the UI or a state file: missing keys take the tool's
+/// defaults (not the generic ones), then every part sanitizes itself.
+pub fn load_settings<T: Tool>(v: Value) -> ToolSettings<T::Settings> {
+    let mut base = serde_json::to_value(T::default_settings()).unwrap_or_default();
+    if let (Some(b), Value::Object(o)) = (base.as_object_mut(), v) {
+        b.extend(o);
+    }
+    serde_json::from_value::<ToolSettings<T::Settings>>(base)
+        .unwrap_or_else(|_| T::default_settings())
+        .sanitized()
 }
 
 async fn read_lines<R: AsyncRead + Unpin>(r: R, mut f: impl FnMut(String)) {
@@ -1081,7 +1092,7 @@ mod tests {
     #[test]
     fn reads_and_round_trips_v1_state_file() {
         let raw: Value = serde_json::from_str(V1).unwrap();
-        let p: Persisted = serde_json::from_str(V1).unwrap();
+        let p: Persisted<crate::model::Settings> = serde_json::from_str(V1).unwrap();
         assert_eq!(p.jobs.len(), 3);
         assert_eq!(p.settings.run.parallel_files, 4);
         assert_eq!(p.settings.tool.jobs_per_file, 4);
@@ -1109,5 +1120,17 @@ mod tests {
                 assert_eq!(&a[k], v, "job field {k}");
             }
         }
+    }
+
+    #[test]
+    fn missing_settings_take_the_tools_defaults() {
+        let s =
+            load_settings::<crate::tools::ocr::Ocr>(json!({ "parallelFiles": 2, "suffix": "" }));
+        assert_eq!(s.run.parallel_files, 2);
+        assert_eq!(s.output.suffix, "_ocr");
+        assert_eq!(s.tool.languages, vec!["eng".to_string()]);
+        // Garbage falls back to defaults instead of losing the queue.
+        let s = load_settings::<crate::tools::ocr::Ocr>(json!({ "parallelFiles": "many" }));
+        assert_eq!(s.output.suffix, "_ocr");
     }
 }

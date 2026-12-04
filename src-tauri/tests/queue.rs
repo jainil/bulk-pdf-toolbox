@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use bulk_pdf_toolbox_lib::engine::{Engine, EventSink, QueueState};
 use bulk_pdf_toolbox_lib::model::{ErrorKind, Job, JobStatus, OcrMode, Settings};
 use bulk_pdf_toolbox_lib::runtime::OcrRuntime;
+use bulk_pdf_toolbox_lib::tools::ocr::Ocr;
 use serde_json::Value;
 
 #[derive(Clone, Default)]
@@ -109,7 +110,7 @@ fn pdf_text(rt: &OcrRuntime, pdf: &Path) -> String {
 }
 
 struct Harness {
-    engine: Arc<Engine>,
+    engine: Arc<Engine<Ocr>>,
     events: Recorder,
     state_dir: tempfile::TempDir,
     files: tempfile::TempDir,
@@ -121,7 +122,7 @@ impl Harness {
         let state_dir = tempfile::tempdir().unwrap();
         let files = tempfile::tempdir().unwrap();
         let events = Recorder::default();
-        let engine = Engine::new(
+        let engine = Engine::<Ocr>::new(
             events.clone(),
             state_dir.path().to_path_buf(),
             Ok(rt.clone()),
@@ -613,7 +614,7 @@ fn queue_survives_restart() {
     assert!(h.engine.active_pids().is_empty());
 
     let events = Recorder::default();
-    let e2 = Engine::new(events, h.state_dir.path().to_path_buf(), Ok(rt.clone()));
+    let e2 = Engine::<Ocr>::new(events, h.state_dir.path().to_path_buf(), Ok(rt.clone()));
     let s = e2.snapshot();
     assert_eq!(s.jobs.len(), 3);
     assert_eq!(
@@ -629,7 +630,7 @@ fn queue_survives_restart() {
 #[test]
 fn start_without_runtime_is_an_error() {
     let dir = tempfile::tempdir().unwrap();
-    let e = Engine::new(
+    let e = Engine::<Ocr>::new(
         Recorder::default(),
         dir.path().to_path_buf(),
         Err("no runtime".into()),
@@ -641,7 +642,7 @@ fn start_without_runtime_is_an_error() {
 fn folder_mode_requires_output_dir() {
     let dir = tempfile::tempdir().unwrap();
     let Some(rt) = runtime() else { return };
-    let e = Engine::new(Recorder::default(), dir.path().to_path_buf(), Ok(rt));
+    let e = Engine::<Ocr>::new(Recorder::default(), dir.path().to_path_buf(), Ok(rt));
     let mut s = Settings::default();
     s.output.output_mode = bulk_pdf_toolbox_lib::model::OutputMode::Folder;
     e.set_settings(s);
@@ -665,7 +666,7 @@ fn reaps_workers_left_stopped_by_a_crash() {
     assert!(!group_states(pid).is_empty());
 
     // Simulate a crash: no shutdown(), just a new engine on the same state dir.
-    let e2 = Engine::new(
+    let e2 = Engine::<Ocr>::new(
         Recorder::default(),
         h.state_dir.path().to_path_buf(),
         Ok(rt.clone()),

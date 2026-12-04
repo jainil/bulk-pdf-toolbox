@@ -15,8 +15,9 @@ use tauri_plugin_opener::OpenerExt;
 use engine::{AddResult, Engine, EventSink, Snapshot};
 use model::{JobStatus, Settings};
 use runtime::RuntimeInfo;
+use tools::ocr::Ocr;
 
-type Eng<'a> = State<'a, Arc<Engine>>;
+type Eng<'a> = State<'a, Arc<Engine<Ocr>>>;
 
 struct TauriSink(tauri::AppHandle);
 
@@ -32,7 +33,7 @@ impl EventSink for TauriSink {
 }
 
 #[tauri::command]
-fn get_snapshot(engine: Eng) -> Snapshot {
+fn get_snapshot(engine: Eng) -> Snapshot<Settings> {
     engine.snapshot()
 }
 
@@ -139,14 +140,14 @@ pub fn run() {
                 .path()
                 .app_data_dir()
                 .unwrap_or_else(|_| std::env::temp_dir().join("bulk-pdf-toolbox"));
-            let engine = Engine::new(TauriSink(app.handle().clone()), dir, rt);
+            let engine = Engine::<Ocr>::new(TauriSink(app.handle().clone()), dir, rt);
             engine.spawn_loops();
             app.manage(engine);
             Ok(())
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
-                let engine = window.state::<Arc<Engine>>();
+                let engine = window.state::<Arc<Engine<Ocr>>>();
                 if engine.is_busy() {
                     api.prevent_close();
                     let _ = window.emit("app://confirm-quit", ());
@@ -180,12 +181,12 @@ pub fn run() {
         RunEvent::ExitRequested {
             code: None, api, ..
         } => {
-            if handle.state::<Arc<Engine>>().is_busy() {
+            if handle.state::<Arc<Engine<Ocr>>>().is_busy() {
                 api.prevent_exit();
                 let _ = handle.emit("app://confirm-quit", ());
             }
         }
-        RunEvent::Exit => handle.state::<Arc<Engine>>().shutdown(),
+        RunEvent::Exit => handle.state::<Arc<Engine<Ocr>>>().shutdown(),
         _ => {}
     });
 }
