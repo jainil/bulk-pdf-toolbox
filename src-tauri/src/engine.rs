@@ -1008,6 +1008,87 @@ impl<T: Tool> Engine<T> {
     }
 }
 
+/// The tool-independent face of an [`Engine`], so the app can keep every
+/// tool's engine in one map and route commands by tool id.
+pub trait QueueControl: Send + Sync {
+    fn tool_id(&self) -> &'static str;
+    fn start(&self) -> Result<(), String>;
+    fn pause(&self);
+    fn stop(&self);
+    fn cancel(&self, ids: &[u64]);
+    fn retry(&self, ids: &[u64]);
+    fn retry_failed(&self);
+    fn remove(&self, ids: &[u64]);
+    fn prioritize(&self, ids: &[u64]);
+    fn clear(&self, statuses: &[JobStatus]);
+    /// [`Snapshot`] as JSON (its settings type differs per tool).
+    fn snapshot(&self) -> Value;
+    fn job_log(&self, id: u64) -> Vec<String>;
+    fn add_paths(&self, paths: Vec<PathBuf>) -> AddResult;
+    /// Replace the settings with the UI's JSON; missing keys take defaults.
+    fn set_settings_json(&self, settings: Value) -> Result<(), String>;
+    fn is_busy(&self) -> bool;
+    fn shutdown(&self);
+}
+
+impl<T: Tool> QueueControl for Engine<T> {
+    fn tool_id(&self) -> &'static str {
+        T::ID
+    }
+    fn start(&self) -> Result<(), String> {
+        Engine::start(self)
+    }
+    fn pause(&self) {
+        Engine::pause(self)
+    }
+    fn stop(&self) {
+        Engine::stop(self)
+    }
+    fn cancel(&self, ids: &[u64]) {
+        Engine::cancel(self, ids)
+    }
+    fn retry(&self, ids: &[u64]) {
+        Engine::retry(self, ids)
+    }
+    fn retry_failed(&self) {
+        Engine::retry_failed(self)
+    }
+    fn remove(&self, ids: &[u64]) {
+        Engine::remove(self, ids)
+    }
+    fn prioritize(&self, ids: &[u64]) {
+        Engine::prioritize(self, ids)
+    }
+    fn clear(&self, statuses: &[JobStatus]) {
+        Engine::remove_with_status(self, statuses)
+    }
+    fn snapshot(&self) -> Value {
+        json_of(&Engine::snapshot(self))
+    }
+    fn job_log(&self, id: u64) -> Vec<String> {
+        Engine::job_log(self, id)
+    }
+    fn add_paths(&self, paths: Vec<PathBuf>) -> AddResult {
+        Engine::add_paths(self, paths)
+    }
+    fn set_settings_json(&self, settings: Value) -> Result<(), String> {
+        let mut base = serde_json::to_value(T::default_settings()).unwrap_or_default();
+        if let (Some(b), Value::Object(o)) = (base.as_object_mut(), settings) {
+            b.extend(o);
+        }
+        let s = serde_json::from_value::<ToolSettings<T::Settings>>(base)
+            .map_err(|e| format!("Invalid settings: {e}"))?;
+        Engine::set_settings(self, s);
+        Ok(())
+    }
+    fn is_busy(&self) -> bool {
+        Engine::is_busy(self)
+    }
+    fn shutdown(&self) {
+        Engine::shutdown(self)
+    }
+}
+
 fn resume_locked<T: Tool>(g: &mut Inner<T>) {
     g.state = QueueState::Running;
     let ids: Vec<u64> = g.procs.keys().copied().collect();
@@ -1132,5 +1213,32 @@ mod tests {
         // Garbage falls back to defaults instead of losing the queue.
         let s = load_settings::<crate::tools::ocr::Ocr>(json!({ "parallelFiles": "many" }));
         assert_eq!(s.output.suffix, "_ocr");
+    }
+
+    #[test]
+    fn queue_control_routes_to_the_engine() {
+        struct Null;
+        impl EventSink for Null {
+            fn emit(&self, _: &str, _: Value) {}
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let e: Arc<dyn QueueControl> = Engine::<crate::tools::ocr::Ocr>::new(
+            Null,
+            dir.path().to_path_buf(),
+            Err("none".into()),
+        );
+        assert_eq!(e.tool_id(), "ocr");
+        e.set_settings_json(json!({ "parallelFiles": 5, "suffix": "_x" }))
+            .unwrap();
+        let snap = e.snapshot();
+        assert_eq!(snap["settings"]["parallelFiles"], 5);
+        assert_eq!(snap["settings"]["suffix"], "_x");
+        assert_eq!(snap["settings"]["mode"], "skip");
+        assert!(
+            e.set_settings_json(json!({ "parallelFiles": "x" }))
+                .is_err()
+        );
+        assert_eq!(e.start(), Err("none".into()));
+        assert!(!e.is_busy());
     }
 }

@@ -78,7 +78,7 @@ its existing `tests/queue.rs` unchanged apart from the API rename.
 - [x] **1.7** Make `Engine<T: Tool>` generic. Keep the shared parts in the engine:
       queue state machine, dispatch, kill reasons, stall tick, flush, persistence,
       retry and requeue.
-- [ ] **1.8** Add an object-safe `trait QueueControl` (start/pause/stop/cancel/
+- [x] **1.8** Add an object-safe `trait QueueControl` (start/pause/stop/cancel/
       retry/remove/prioritize/clear/snapshot/job_log/add_paths/set_settings_json/
       is_busy/shutdown). `Engine<T>` implements it, so `lib.rs` can hold
       `HashMap<&'static str, Arc<dyn QueueControl>>`.
