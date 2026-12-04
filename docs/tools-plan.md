@@ -231,7 +231,7 @@ architecture.
 1 PDF in → 1 smaller PDF out. The biggest risk is *quality*, not plumbing.
 
 **Spike first (½–1 day).**
-- [ ] **5.0** Compare on a corpus of 20 real PDFs (scans, digital, mixed, already
+- [x] **5.0** Compare on a corpus of 20 real PDFs (scans, digital, mixed, already
       optimized):
   (a) ocrmypdf as an optimizer only (`mode="skip"`, `tesseract_timeout=0`,
       `optimize=3`, `output_type="pdf"`), against
@@ -240,6 +240,28 @@ architecture.
   SSIM). Expected outcome: (b). ocrmypdf doesn't downsample, it rasterizes
   text-less pages needlessly, and its `optimize` module isn't public API. Write
   the result in this doc.
+
+  **Result (2026-12-05), `scripts/compress-bench.py --ocrmypdf`, Balanced.**
+  The corpus had 20 PDFs: 18 real legal documents from 0.1 to 9 MB (digital,
+  scanned and mixed), plus the photo and scan fixtures. Only the shipped tools
+  were on PATH, so there was no `jbig2`.
+
+  | | Total size | Time | SSIM (min / mean) |
+  |---|---|---|---|
+  | (a) ocrmypdf optimize=3 | 43.3 → 34.4 MB (−21%) | 28 s | 0.982 / 0.998 |
+  | (b) custom | 43.3 → 28.2 MB (−35%) | 16 s | 0.987 / 0.999 |
+
+  (b) won most where downsampling matters: 300-dpi scans dropped 49–61%, where
+  (a) managed 0–17%. (a) did better on two files of JPEG scans (−30% vs −15%),
+  because it re-encodes them harder. Two things came out of the spike and are
+  now in (b):
+  - **Flate-wrapping JPEG streams.** This is lossless and gives 10–30% on
+    mostly white scans.
+  - **Accepting the scanners' `[/FlateDecode /DCTDecode]` chain.**
+
+  (a)'s other edge was JBIG2 for bilevel scans (−41% on a CCITT file), but only
+  with a `jbig2` binary that we don't ship. Without one, both leave CCITT
+  images alone. **Decision: (b).**
 
 **Worker (`bpt_ops/compress.py`), assuming (b)**
 - [ ] **5.1** Structure pass, which is lossless: `save(compress_streams=True,
@@ -286,7 +308,7 @@ architecture.
       must still extract the same. Also: an already-compressed file → Skipped,
       SMask transparency preserved, CMYK JPEG preserved, signed → Skipped,
       encrypted → Failed.
-- [ ] **5.11** Corpus regression script, `scripts/compress-bench.py`, not in CI.
+- [x] **5.11** Corpus regression script, `scripts/compress-bench.py`, not in CI.
       It prints size and SSIM per preset, to tune the defaults.
 
 ---
@@ -463,7 +485,7 @@ Settled 2026-12-05 (0.2): every recommendation below is adopted as the decision.
 |---|---|---|---|
 | D1 | Can several tools run at once? | Yes, with a **shared CPU budget** (1.13). Running one tool at a time is simpler but feels broken when a 2-hour OCR blocks a 10-second merge. | Adopted |
 | D2 | Merge: single list, per-folder groups, or both? | Both, on the same group model. Single merge first, then per-folder; per-folder can slip to a follow-up release if needed. | Adopted |
-| D3 | Compress: ocrmypdf optimizer vs custom pikepdf? | Decide after spike 5.0. Custom pikepdf is expected to win. | Pending spike 5.0 |
+| D3 | Compress: ocrmypdf optimizer vs custom pikepdf? | Decide after spike 5.0. Custom pikepdf is expected to win. | Custom pikepdf + Pillow + pngquant: −35% vs −21%, faster, same quality (see 5.0) |
 | D4 | Extract: `.txt` only, or also Markdown / JSON-per-page? | `.txt` only for the first release. JSON per page is cheap to add later. | Adopted |
 | D5 | Signed PDFs in Split/Merge | Warn, don't block: the source is never modified. Compress follows OCR's opt-in, because it rewrites the file (and may replace it). | Adopted |
 | D6 | One settings object per tool, or shared output settings? | Per tool. Users want `_ocr` vs `_compressed` suffixes and different folders per tool. | Adopted |
