@@ -33,7 +33,7 @@ end** (Phase 9), not one per tool. Work lands on `main` behind the `ready` flag 
 
 ## Phase 0: Prerequisites
 
-- [ ] **0.1** Close PR #1 (in-app updates) without merging. It will be redone
+- [x] **0.1** Close PR #1 (in-app updates) without merging. It will be redone
       after this work, on top of the multi-engine architecture (see 9.1), so this
       plan does not depend on it.
 - [ ] **0.2** Settle the open decisions at the end of this doc (D1–D6).
