@@ -589,7 +589,7 @@ impl Engine {
                 return;
             }
         };
-        while (g.procs.len() as u32) < g.settings.parallel_files {
+        while (g.procs.len() as u32) < g.settings.run.parallel_files {
             let Some(id) = g
                 .jobs
                 .values()
@@ -853,8 +853,8 @@ impl Engine {
         let Some(p) = g.procs.remove(&id) else { return };
         g.changed.insert(id);
         g.dirty = true;
-        let max_retries = g.settings.max_retries;
-        let stall = g.settings.stall_timeout_min;
+        let max_retries = g.settings.run.max_retries;
+        let stall = g.settings.run.stall_timeout_min;
         let Some(j) = g.jobs.get_mut(&id) else {
             p.plan.discard();
             return;
@@ -1033,7 +1033,7 @@ impl Engine {
         let mut g = self.lock();
         let g = &mut *g;
         let dt_ms = dt.as_millis() as u64;
-        let limit_ms = g.settings.stall_timeout_min as u64 * 60_000;
+        let limit_ms = g.settings.run.stall_timeout_min as u64 * 60_000;
         for (id, p) in g.procs.iter_mut() {
             let Some(j) = g.jobs.get_mut(id) else {
                 continue;

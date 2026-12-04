@@ -47,7 +47,7 @@ change for OCR. This is the largest and riskiest phase. It is done when OCR pass
 its existing `tests/queue.rs` unchanged apart from the API rename.
 
 ### 1A. Split settings into common + tool-specific
-- [ ] **1.1** In `model.rs`, extract `OutputSettings { output_mode, suffix, output_dir, conflict }`
+- [x] **1.1** In `model.rs`, extract `OutputSettings { output_mode, suffix, output_dir, conflict }`
       and `RunSettings { parallel_files, max_retries, stall_timeout_min }`.
 - [ ] **1.2** Rename the OCR-only fields to `OcrSettings` (languages, mode,
       output_type, optimize, deskew, rotate_pages, sidecar, invalidate_signatures,

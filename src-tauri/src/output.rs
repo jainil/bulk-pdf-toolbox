@@ -49,11 +49,12 @@ fn desired_path(job: &Job, s: &Settings) -> Result<PathBuf, PlanError> {
         .unwrap_or_default()
         .to_string_lossy()
         .to_string();
-    match s.output_mode {
+    match s.output.output_mode {
         OutputMode::Replace => Ok(input.clone()),
-        OutputMode::Suffix => Ok(input.with_file_name(format!("{stem}{}.pdf", s.suffix))),
+        OutputMode::Suffix => Ok(input.with_file_name(format!("{stem}{}.pdf", s.output.suffix))),
         OutputMode::Folder => {
             let dir = s
+                .output
                 .output_dir
                 .as_ref()
                 .ok_or_else(|| PlanError::Other("No output folder selected".into()))?;
@@ -73,10 +74,10 @@ fn desired_path(job: &Job, s: &Settings) -> Result<PathBuf, PlanError> {
 
 impl Settings {
     fn suffix_or_default(&self) -> &str {
-        if self.suffix.is_empty() {
+        if self.output.suffix.is_empty() {
             "_ocr"
         } else {
-            &self.suffix
+            &self.output.suffix
         }
     }
 }
@@ -85,7 +86,7 @@ impl Settings {
 /// that map to the same name never race each other.
 pub fn plan(job: &Job, s: &Settings, taken: &HashSet<PathBuf>) -> Result<OutputPlan, PlanError> {
     let desired = desired_path(job, s)?;
-    let replace_original = s.output_mode == OutputMode::Replace;
+    let replace_original = s.output.output_mode == OutputMode::Replace;
 
     let final_path = if replace_original {
         desired
@@ -94,7 +95,7 @@ pub fn plan(job: &Job, s: &Settings, taken: &HashSet<PathBuf>) -> Result<OutputP
         if !busy(&desired) {
             desired
         } else {
-            match s.conflict {
+            match s.output.conflict {
                 ConflictPolicy::Overwrite if !taken.contains(&desired) && desired != job.input => {
                     desired
                 }
@@ -230,15 +231,13 @@ mod tests {
         let input = d.path().join("a.pdf");
         fs::write(&input, b"%PDF").unwrap();
         fs::write(d.path().join("a_ocr.pdf"), b"x").unwrap();
-        let mut s = Settings {
-            conflict: ConflictPolicy::Skip,
-            ..Settings::default()
-        };
+        let mut s = Settings::default();
+        s.output.conflict = ConflictPolicy::Skip;
         assert!(matches!(
             plan(&job(&input, d.path()), &s, &HashSet::new()),
             Err(PlanError::Exists(_))
         ));
-        s.conflict = ConflictPolicy::Overwrite;
+        s.output.conflict = ConflictPolicy::Overwrite;
         let p = plan(&job(&input, d.path()), &s, &HashSet::new()).unwrap();
         assert_eq!(p.final_path, d.path().join("a_ocr.pdf"));
     }
@@ -251,11 +250,9 @@ mod tests {
         fs::create_dir_all(&sub).unwrap();
         let input = sub.join("x.PDF");
         fs::write(&input, b"%PDF").unwrap();
-        let s = Settings {
-            output_mode: OutputMode::Folder,
-            output_dir: Some(out.path().to_path_buf()),
-            ..Settings::default()
-        };
+        let mut s = Settings::default();
+        s.output.output_mode = OutputMode::Folder;
+        s.output.output_dir = Some(out.path().to_path_buf());
         let p = plan(&job(&input, src.path()), &s, &HashSet::new()).unwrap();
         assert_eq!(p.final_path, out.path().join("scans/2024/x.pdf"));
     }
@@ -265,11 +262,9 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let input = d.path().join("a.pdf");
         fs::write(&input, b"%PDF").unwrap();
-        let s = Settings {
-            output_mode: OutputMode::Folder,
-            output_dir: Some(d.path().to_path_buf()),
-            ..Settings::default()
-        };
+        let mut s = Settings::default();
+        s.output.output_mode = OutputMode::Folder;
+        s.output.output_dir = Some(d.path().to_path_buf());
         let p = plan(&job(&input, d.path()), &s, &HashSet::new()).unwrap();
         assert_eq!(p.final_path, d.path().join("a_ocr.pdf"));
     }

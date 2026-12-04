@@ -246,13 +246,18 @@ fn group_states(pgid: u32) -> Vec<String> {
 }
 
 fn base_settings() -> Settings {
-    Settings {
-        parallel_files: 3,
-        jobs_per_file: 1,
-        output_type: "pdf".into(),
-        optimize: 0,
-        ..Settings::default()
-    }
+    settings(|_| {})
+}
+
+/// Fast, deterministic settings for tests, adjusted by `f`.
+fn settings(f: impl FnOnce(&mut Settings)) -> Settings {
+    let mut s = Settings::default();
+    s.run.parallel_files = 3;
+    s.jobs_per_file = 1;
+    s.output_type = "pdf".into();
+    s.optimize = 0;
+    f(&mut s);
+    s
 }
 
 #[test]
@@ -315,10 +320,7 @@ fn pause_suspends_process_tree_and_resume_continues() {
     let Some(rt) = runtime() else { return };
     let h = Harness::new(
         rt.clone(),
-        Settings {
-            parallel_files: 2,
-            ..base_settings()
-        },
+        settings(|s| s.run.parallel_files = 2),
     );
     make_pdfs(&rt, h.files.path(), 3, 6, 300, "big");
     h.engine.add_paths(vec![h.files.path().to_path_buf()]);
@@ -374,10 +376,7 @@ fn stop_requeues_in_flight_and_cleans_partials() {
     let Some(rt) = runtime() else { return };
     let h = Harness::new(
         rt.clone(),
-        Settings {
-            parallel_files: 2,
-            ..base_settings()
-        },
+        settings(|s| s.run.parallel_files = 2),
     );
     make_pdfs(&rt, h.files.path(), 4, 4, 300, "stop");
     h.engine.add_paths(vec![h.files.path().to_path_buf()]);
@@ -411,10 +410,7 @@ fn cancel_running_and_queued() {
     let Some(rt) = runtime() else { return };
     let h = Harness::new(
         rt.clone(),
-        Settings {
-            parallel_files: 1,
-            ..base_settings()
-        },
+        settings(|s| s.run.parallel_files = 1),
     );
     let inputs = make_pdfs(&rt, h.files.path(), 3, 4, 300, "cancel");
     h.engine.add_paths(inputs);
@@ -444,11 +440,10 @@ fn error_states_are_classified() {
     let Some(rt) = runtime() else { return };
     let h = Harness::new(
         rt.clone(),
-        Settings {
-            mode: OcrMode::Default,
-            max_retries: 1,
-            ..base_settings()
-        },
+        settings(|s| {
+            s.mode = OcrMode::Default;
+            s.run.max_retries = 1;
+        }),
     );
     let d = h.files.path();
     let good = make_pdfs(&rt, d, 1, 1, 150, "good").remove(0);
@@ -556,10 +551,7 @@ fn signed_pdfs_skip_unless_allowed() {
     for allow in [false, true] {
         let h = Harness::new(
             rt.clone(),
-            Settings {
-                invalidate_signatures: allow,
-                ..base_settings()
-            },
+            settings(|s| s.invalidate_signatures = allow),
         );
         let d = h.files.path();
         let plain = make_pdfs(&rt, d, 1, 1, 150, "plain").remove(0);
@@ -591,10 +583,7 @@ fn missing_language_pauses_queue_with_fatal_error() {
     let Some(rt) = runtime() else { return };
     let h = Harness::new(
         rt.clone(),
-        Settings {
-            languages: vec!["klingon".into()],
-            ..base_settings()
-        },
+        settings(|s| s.languages = vec!["klingon".into()]),
     );
     make_pdfs(&rt, h.files.path(), 3, 1, 100, "lang");
     h.engine.add_paths(vec![h.files.path().to_path_buf()]);
@@ -617,10 +606,7 @@ fn queue_survives_restart() {
     let Some(rt) = runtime() else { return };
     let h = Harness::new(
         rt.clone(),
-        Settings {
-            parallel_files: 1,
-            ..base_settings()
-        },
+        settings(|s| s.run.parallel_files = 1),
     );
     make_pdfs(&rt, h.files.path(), 3, 3, 300, "persist");
     h.engine.add_paths(vec![h.files.path().to_path_buf()]);
@@ -639,7 +625,7 @@ fn queue_survives_restart() {
         "offers Resume, never auto-starts"
     );
     assert!(s.jobs.iter().all(|j| j.status == JobStatus::Queued));
-    assert_eq!(s.meta.settings.parallel_files, 1, "settings persisted");
+    assert_eq!(s.meta.settings.run.parallel_files, 1, "settings persisted");
     assert!(partials_in(h.files.path()).is_empty());
 }
 
@@ -659,10 +645,9 @@ fn folder_mode_requires_output_dir() {
     let dir = tempfile::tempdir().unwrap();
     let Some(rt) = runtime() else { return };
     let e = Engine::new(Recorder::default(), dir.path().to_path_buf(), Ok(rt));
-    e.set_settings(Settings {
-        output_mode: bulk_pdf_toolbox_lib::model::OutputMode::Folder,
-        ..Settings::default()
-    });
+    let mut s = Settings::default();
+    s.output.output_mode = bulk_pdf_toolbox_lib::model::OutputMode::Folder;
+    e.set_settings(s);
     assert!(e.start().is_err());
 }
 
@@ -674,10 +659,7 @@ fn reaps_workers_left_stopped_by_a_crash() {
     let Some(rt) = runtime() else { return };
     let h = Harness::new(
         rt.clone(),
-        Settings {
-            parallel_files: 1,
-            ..base_settings()
-        },
+        settings(|s| s.run.parallel_files = 1),
     );
     make_pdfs(&rt, h.files.path(), 1, 4, 300, "crash");
     h.engine.add_paths(vec![h.files.path().to_path_buf()]);

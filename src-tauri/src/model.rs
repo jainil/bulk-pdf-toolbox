@@ -143,6 +143,59 @@ pub enum ConflictPolicy {
     Skip,
 }
 
+/// Where and how a tool writes its results. Shared by every tool, but each
+/// tool keeps its own copy (D6) so suffixes and folders differ per tool.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct OutputSettings {
+    pub output_mode: OutputMode,
+    pub suffix: String,
+    pub output_dir: Option<PathBuf>,
+    pub conflict: ConflictPolicy,
+}
+
+impl Default for OutputSettings {
+    fn default() -> Self {
+        OutputSettings {
+            output_mode: OutputMode::Suffix,
+            suffix: "_ocr".into(),
+            output_dir: None,
+            conflict: ConflictPolicy::Rename,
+        }
+    }
+}
+
+/// Queue behaviour shared by every tool.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RunSettings {
+    pub parallel_files: u32,
+    pub max_retries: u32,
+    /// Kill a file if it makes no progress for this many minutes of
+    /// (unpaused) processing. 0 disables.
+    pub stall_timeout_min: u32,
+}
+
+impl Default for RunSettings {
+    fn default() -> Self {
+        RunSettings {
+            parallel_files: default_parallel().0,
+            max_retries: 1,
+            stall_timeout_min: 15,
+        }
+    }
+}
+
+/// (files at once, threads per file) for OCR on this machine.
+pub fn default_parallel() -> (u32, u32) {
+    let cpus = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4) as u32;
+    // ocrmypdf docs: start with ~sqrt(cpu) processes x sqrt(cpu) jobs.
+    let parallel = (cpus as f64).sqrt().round().max(1.0) as u32;
+    (parallel, (cpus / parallel).max(1))
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -157,28 +210,16 @@ pub struct Settings {
     pub sidecar: bool,
     /// OCR digitally signed PDFs anyway, invalidating their signatures.
     pub invalidate_signatures: bool,
-    // --- Output
-    pub output_mode: OutputMode,
-    pub suffix: String,
-    pub output_dir: Option<PathBuf>,
-    pub conflict: ConflictPolicy,
-    // --- Engine
-    pub parallel_files: u32,
     pub jobs_per_file: u32,
-    pub max_retries: u32,
-    /// Kill a file if it makes no progress for this many minutes of
-    /// (unpaused) processing. 0 disables.
-    pub stall_timeout_min: u32,
+    // Flattened so the persisted JSON keeps its original flat shape.
+    #[serde(flatten)]
+    pub output: OutputSettings,
+    #[serde(flatten)]
+    pub run: RunSettings,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        let cpus = std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(4) as u32;
-        // ocrmypdf docs: start with ~sqrt(cpu) processes x sqrt(cpu) jobs.
-        let parallel = (cpus as f64).sqrt().round().max(1.0) as u32;
-        let per_file = (cpus / parallel).max(1);
         Settings {
             languages: vec!["eng".into()],
             mode: OcrMode::Skip,
@@ -188,24 +229,19 @@ impl Default for Settings {
             rotate_pages: false,
             sidecar: false,
             invalidate_signatures: false,
-            output_mode: OutputMode::Suffix,
-            suffix: "_ocr".into(),
-            output_dir: None,
-            conflict: ConflictPolicy::Rename,
-            parallel_files: parallel,
-            jobs_per_file: per_file,
-            max_retries: 1,
-            stall_timeout_min: 15,
+            jobs_per_file: default_parallel().1,
+            output: OutputSettings::default(),
+            run: RunSettings::default(),
         }
     }
 }
 
 impl Settings {
     pub fn sanitized(mut self) -> Self {
-        self.parallel_files = self.parallel_files.clamp(1, 64);
+        self.run.parallel_files = self.run.parallel_files.clamp(1, 64);
         self.jobs_per_file = self.jobs_per_file.clamp(1, 64);
         self.optimize = self.optimize.min(3);
-        self.max_retries = self.max_retries.min(10);
+        self.run.max_retries = self.run.max_retries.min(10);
         if !matches!(self.output_type.as_str(), "auto" | "pdfa" | "pdf") {
             self.output_type = "auto".into();
         }
@@ -213,16 +249,16 @@ impl Settings {
         if self.languages.is_empty() {
             self.languages.push("eng".into());
         }
-        self.suffix = self.suffix.replace(['/', '\\'], "");
-        if self.suffix.is_empty() && self.output_mode == OutputMode::Suffix {
-            self.suffix = "_ocr".into();
+        self.output.suffix = self.output.suffix.replace(['/', '\\'], "");
+        if self.output.suffix.is_empty() && self.output.output_mode == OutputMode::Suffix {
+            self.output.suffix = "_ocr".into();
         }
         self
     }
 
     pub fn validate_for_start(&self) -> Result<(), String> {
-        if self.output_mode == OutputMode::Folder {
-            match &self.output_dir {
+        if self.output.output_mode == OutputMode::Folder {
+            match &self.output.output_dir {
                 None => return Err("Choose an output folder first.".into()),
                 Some(d) if !d.is_dir() => {
                     return Err(format!("Output folder does not exist: {}", d.display()));
