@@ -210,7 +210,7 @@ architecture.
       password). A user password → 8.
 
 **Rust (`tools/extract.rs`)**
-- [ ] **4.7** Settings: `layout`, `pageSeparator`, `lineEndings`, `dehyphenate`,
+- [x] **4.7** Settings: `layout`, `pageSeparator`, `lineEndings`, `dehyphenate`,
       plus output (default suffix `""`, extension `.txt`, no Replace mode).
 - [x] **4.8** Add `ErrorKind::NoText`, both in Rust and in `types.ts`.
 
