@@ -52,7 +52,7 @@ def photo_pdf(path, pages=2):
         img = Image.new("RGB", (w, h))
         d = ImageDraw.Draw(img)
         for y in range(0, h, 6):  # smooth gradients + shapes: photo-like
-            d.line([(0, y), (w, y)], fill=((y * 255) // h, (k * 90 + y // 20) % 255, 200 - (y * 150) // h))
+            d.rectangle([(0, y), (w, y + 6)], fill=((y * 255) // h, (k * 90 + y // 20) % 255, 200 - (y * 150) // h))
         for i in range(30):
             d.ellipse([i * 80, i * 100, i * 80 + 400, i * 100 + 300], outline=(255, 255, 255), width=8)
         imgs.append(img)

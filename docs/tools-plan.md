@@ -264,10 +264,10 @@ architecture.
   images alone. **Decision: (b).**
 
 **Worker (`bpt_ops/compress.py`), assuming (b)**
-- [ ] **5.1** Structure pass, which is lossless: `save(compress_streams=True,
+- [x] **5.1** Structure pass, which is lossless: `save(compress_streams=True,
       object_stream_mode=generate, recompress_flate=True)`, remove unreferenced
       resources, and deduplicate identical image XObjects (hash the raw stream).
-- [ ] **5.2** Image pass. For each image XObject, work out its effective DPI from
+- [x] **5.2** Image pass. For each image XObject, work out its effective DPI from
       how it's placed on the page; the simple version is the largest use across
       pages.
   - Above the target DPI: downsample with Pillow (Lanczos) to the target.
@@ -279,7 +279,7 @@ architecture.
     Correctness beats size.
   - JBIG2 and CCITT images: leave as they are. jbig2enc isn't shipped; see
     "Future".
-- [ ] **5.3** Presets:
+- [x] **5.3** Presets:
   | Preset | Images | Target DPI | JPEG q | pngquant |
   |---|---|---|---|---|
   | Lossless | untouched | — | — | off |
@@ -287,13 +287,13 @@ architecture.
   | Strong | recompress | 100 | 60 | 40–60 |
   | Custom | … | user | user | user |
   Plus toggles for removing metadata/XMP and removing embedded thumbnails.
-- [ ] **5.4** **Never make it bigger.** If output ≥ input × 0.98, exit 6 →
+- [x] **5.4** **Never make it bigger.** If output ≥ input × 0.98, exit 6 →
       Skipped "Already optimized" and write nothing. In Replace mode the original
       stays untouched.
-- [ ] **5.5** Signed input: the same check and the same opt-in as OCR (rewriting
+- [x] **5.5** Signed input: the same check and the same opt-in as OCR (rewriting
       invalidates signatures). PDF/A input: keep the XMP and OutputIntent, and
       warn that conformance isn't re-validated.
-- [ ] **5.6** Progress: stage "Images" (per image), then stage "Saving".
+- [x] **5.6** Progress: stage "Images" (per image), then stage "Saving".
 
 **Rust / UI**
 - [ ] **5.7** `tools/compress.rs`: settings, map `6` → Skipped
