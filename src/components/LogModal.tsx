@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import type { ToolApi } from "../../lib/api";
-import type { Job } from "../../lib/types";
-import { fileName } from "../../lib/format";
-import { Icon } from "../../components/Icon";
+import type { ToolApi } from "../lib/api";
+import type { Job } from "../lib/types";
+import { fileName } from "../lib/format";
+import { Icon } from "./Icon";
 
 export function LogModal({ q, job, onClose }: { q: ToolApi; job: Job | undefined; onClose: () => void }) {
   const [lines, setLines] = useState<string[]>([]);

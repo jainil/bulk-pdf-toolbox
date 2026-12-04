@@ -1,9 +1,9 @@
 import { memo, useRef } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import type { Job, QueueState } from "../../lib/types";
-import { api, type ToolApi } from "../../lib/api";
-import { FILE_MANAGER, bytes, dirName, duration, fileName, tildify } from "../../lib/format";
-import { Icon } from "../../components/Icon";
+import type { Job, QueueState } from "../lib/types";
+import { api, type ToolApi } from "../lib/api";
+import { FILE_MANAGER, bytes, dirName, duration, fileName, tildify } from "../lib/format";
+import { Icon } from "./Icon";
 
 const ROW = 62;
 

@@ -4,6 +4,7 @@ import type { Settings } from "../../lib/types";
 import { TRASH, tildify } from "../../lib/format";
 import { Icon } from "../../components/Icon";
 import { InfoTip } from "../../components/InfoTip";
+import type { SettingsPanelProps } from "../../components/QueueTool";
 
 const LANG_NAMES: Record<string, string> = {
   eng: "English", deu: "German", fra: "French", spa: "Spanish", ita: "Italian", por: "Portuguese",
@@ -22,13 +23,6 @@ function loadAdvanced(): boolean {
   }
 }
 
-interface Props {
-  settings: Settings;
-  languages: string[];
-  locked: boolean;
-  onChange: (s: Settings) => void;
-  onClose: () => void;
-}
 
 function Section({ title, info, children }: { title: string; info?: ReactNode; children: ReactNode }) {
   return (
@@ -54,7 +48,8 @@ function Field({ label, info, children }: { label: string; info?: ReactNode; chi
   );
 }
 
-export function SettingsPanel({ settings: s, languages, locked, onChange, onClose }: Props) {
+export function SettingsPanel({ settings: s, runtime, locked, onChange, onClose }: SettingsPanelProps<Settings>) {
+  const languages = runtime?.languages ?? [];
   const [advanced, setAdvanced] = useState(loadAdvanced);
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => onChange({ ...s, [k]: v });
   const langs = Array.from(new Set([...languages, ...s.languages]));

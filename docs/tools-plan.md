@@ -163,7 +163,7 @@ its existing `tests/queue.rs` unchanged apart from the API rename.
 
 - [x] **3.1** `lib/api.ts`: every call takes `tool`. `useEngine(tool)` listens on
       the namespaced events.
-- [ ] **3.2** Extract `components/QueueTool.tsx` from `OcrTool.tsx`: toolbar
+- [x] **3.2** Extract `components/QueueTool.tsx` from `OcrTool.tsx`: toolbar
       (Add files / folder / Start / Pause / Stop), filters, search, selection,
       drag-and-drop, toasts and log modal. Props: `tool`, `title`,
       `SettingsPanel`, `columns`, `emptyState`, `accept`.
