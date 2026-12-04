@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -71,6 +72,10 @@ pub struct Job {
     #[serde(default)]
     pub outputs: Vec<PathBuf>,
     pub output_size: Option<u64>,
+    /// Small tool-specific result stats for the UI's columns, e.g.
+    /// `{"partCount": 7}`, `{"savedBytes": 123}`, `{"pagesWithoutText": 3}`.
+    #[serde(default)]
+    pub extra: Option<Value>,
     pub message: Option<String>,
     pub error_kind: Option<ErrorKind>,
     pub attempts: u32,
@@ -98,6 +103,7 @@ impl Job {
             output: None,
             outputs: Vec::new(),
             output_size: None,
+            extra: None,
             message: None,
             error_kind: None,
             attempts: 0,
@@ -126,6 +132,7 @@ impl Job {
         self.output = None;
         self.outputs.clear();
         self.output_size = None;
+        self.extra = None;
     }
 
     /// All source files: `inputs` for a group, else just `input`.

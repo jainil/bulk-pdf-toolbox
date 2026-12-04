@@ -38,6 +38,8 @@ export interface Job {
   /** Split only: every file written. */
   outputs: string[];
   outputSize: number | null;
+  /** Tool-specific result stats, e.g. { partCount }, { savedBytes }, { pagesWithoutText }. */
+  extra: Record<string, unknown> | null;
   message: string | null;
   errorKind: ErrorKind | null;
   attempts: number;

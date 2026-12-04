@@ -88,7 +88,7 @@ its existing `tests/queue.rs` unchanged apart from the API rename.
       groups; `input` stays the primary/representative file) and
       `outputs: Vec<PathBuf>` (used by Split). Keep `output`, set to the first
       output or the parts folder, so the current UI keeps working.
-- [ ] **1.10** Add `extra: Option<Value>` to `Job` for small tool-specific result
+- [x] **1.10** Add `extra: Option<Value>` to `Job` for small tool-specific result
       stats, such as `{ "partCount": 7 }`, `{ "savedBytes": … }` or
       `{ "pagesWithoutText": 3 }`. Columns render it. This avoids a growing pile
       of optional fields.

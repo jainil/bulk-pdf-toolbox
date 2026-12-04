@@ -59,6 +59,8 @@ struct Proc {
     last_activity_ms: u64,
     suspended: bool,
     done: Option<(i32, String)>,
+    /// `extra` of the worker's `done` event.
+    done_extra: Option<Value>,
     last_errors: VecDeque<String>,
 }
 
@@ -700,6 +702,7 @@ impl<T: Tool> Engine<T> {
                 last_activity_ms: 0,
                 suspended: false,
                 done: None,
+                done_extra: None,
                 last_errors: VecDeque::new(),
             },
         );
@@ -793,6 +796,7 @@ impl<T: Tool> Engine<T> {
                 let code = v["code"].as_i64().unwrap_or(15) as i32;
                 let msg = v["msg"].as_str().unwrap_or("").to_string();
                 p.done = Some((code, msg));
+                p.done_extra = v.get("extra").filter(|e| !e.is_null()).cloned();
             }
             _ => {}
         }
@@ -864,7 +868,7 @@ impl<T: Tool> Engine<T> {
                     detail: done_msg
                         .filter(|m| !m.is_empty())
                         .or_else(|| p.last_errors.back().cloned()),
-                    extra: None,
+                    extra: p.done_extra.clone(),
                     artifacts: Vec::new(),
                 };
                 match T::map_exit(&exit, &p.plan) {
@@ -876,7 +880,7 @@ impl<T: Tool> Engine<T> {
                             j.output_size =
                                 std::fs::metadata(&p.plan.final_path).ok().map(|m| m.len());
                             j.message = message.or(note);
-                            let _ = extra;
+                            j.extra = extra;
                             None
                         }
                         Err(e) => Some((true, ErrorKind::OutputError, e)),
@@ -884,9 +888,10 @@ impl<T: Tool> Engine<T> {
                     ExitOutcome::Skipped {
                         kind,
                         message,
-                        extra: _,
+                        extra,
                     } => {
                         p.plan.discard();
+                        j.extra = extra;
                         j.status = JobStatus::Skipped;
                         j.error_kind = Some(kind);
                         j.message = Some(message);

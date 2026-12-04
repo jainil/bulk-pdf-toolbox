@@ -171,7 +171,7 @@ impl Tool for Ocr {
             },
             Some(0) => Done {
                 message: None,
-                extra: None,
+                extra: exit.extra.clone(),
             },
             Some(6) => Skipped {
                 kind: ErrorKind::AlreadyHasText,
