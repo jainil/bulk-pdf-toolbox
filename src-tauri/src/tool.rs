@@ -18,6 +18,113 @@ use serde_json::Value;
 use crate::model::{ErrorKind, Job, ToolPart, ToolSettings};
 use crate::output::{self, OutputPlan, PlanError};
 
+/// The worker's exit codes, shared by every op. Mirrors the constants in
+/// `resources/worker/bpt_ops/common.py`; a test parses that file to catch
+/// drift.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(i32)]
+pub enum WorkerCode {
+    Ok = 0,
+    InvalidInput = 2,
+    RuntimeMissing = 3,
+    OutputError = 4,
+    /// Tool-defined: "already has text", "no text", "no savings".
+    NothingToDo = 6,
+    Encrypted = 8,
+    Crashed = 15,
+    Signed = 20,
+}
+
+impl WorkerCode {
+    pub const ALL: [WorkerCode; 8] = [
+        WorkerCode::Ok,
+        WorkerCode::InvalidInput,
+        WorkerCode::RuntimeMissing,
+        WorkerCode::OutputError,
+        WorkerCode::NothingToDo,
+        WorkerCode::Encrypted,
+        WorkerCode::Crashed,
+        WorkerCode::Signed,
+    ];
+
+    pub fn from_code(c: i32) -> Option<Self> {
+        Self::ALL.into_iter().find(|w| *w as i32 == c)
+    }
+
+    /// The Python constant's name.
+    pub fn python_name(self) -> &'static str {
+        match self {
+            WorkerCode::Ok => "OK",
+            WorkerCode::InvalidInput => "INVALID_INPUT",
+            WorkerCode::RuntimeMissing => "RUNTIME_MISSING",
+            WorkerCode::OutputError => "OUTPUT_ERROR",
+            WorkerCode::NothingToDo => "NOTHING_TO_DO",
+            WorkerCode::Encrypted => "ENCRYPTED",
+            WorkerCode::Crashed => "CRASHED",
+            WorkerCode::Signed => "SIGNED",
+        }
+    }
+}
+
+/// The standard meaning of a worker exit, for every code but
+/// [`WorkerCode::NothingToDo`] (which each tool words itself). `signed` is
+/// the message for a skipped signed file.
+pub fn common_exit(exit: &WorkerExit, signed: &str) -> ExitOutcome {
+    use ExitOutcome::*;
+    let failed = |retryable, kind, message| Failed {
+        retryable,
+        kind,
+        message,
+    };
+    match exit.code.map(|c| (c, WorkerCode::from_code(c))) {
+        Some((_, Some(WorkerCode::Ok))) => Done {
+            message: None,
+            extra: exit.extra.clone(),
+        },
+        Some((_, Some(WorkerCode::InvalidInput))) => failed(
+            false,
+            ErrorKind::InvalidInput,
+            exit.detail_or("Invalid or unsupported PDF"),
+        ),
+        Some((_, Some(WorkerCode::RuntimeMissing))) => Fatal {
+            message: exit.detail_or("A required component of the app is missing"),
+        },
+        Some((_, Some(WorkerCode::OutputError))) => failed(
+            true,
+            ErrorKind::OutputError,
+            exit.detail_or("Could not write the output"),
+        ),
+        Some((_, Some(WorkerCode::Encrypted))) => failed(
+            false,
+            ErrorKind::Encrypted,
+            "Encrypted or password-protected PDF".into(),
+        ),
+        Some((_, Some(WorkerCode::Signed))) => Skipped {
+            kind: ErrorKind::DigitallySigned,
+            message: signed.into(),
+            extra: exit.extra.clone(),
+        },
+        Some((_, Some(WorkerCode::Crashed))) => failed(
+            true,
+            ErrorKind::Crashed,
+            exit.detail_or("The worker crashed"),
+        ),
+        Some((c, _)) => failed(
+            true,
+            ErrorKind::Other,
+            format!("{} (exit {c})", exit.detail_or("Failed")),
+        ),
+        None => failed(
+            true,
+            ErrorKind::Crashed,
+            match exit.signal {
+                Some(s) => format!("Worker crashed (signal {s}) — possibly out of memory"),
+                None => "Worker exited unexpectedly".into(),
+            },
+        ),
+    }
+}
+
 /// How a worker ended, as far as the engine could tell.
 #[derive(Debug, Clone, Default)]
 pub struct WorkerExit {
@@ -146,4 +253,73 @@ pub fn has_pdf_magic(path: &Path) -> bool {
     let n = f.read(&mut buf).unwrap_or(0);
     // The header may be preceded by junk; PDF readers accept it within 1 KB.
     buf[..n].windows(5).any(|w| w == b"%PDF-")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The Rust and Python exit-code tables must agree.
+    #[test]
+    fn worker_codes_match_python() {
+        let py = include_str!("../resources/worker/bpt_ops/common.py");
+        let start = py
+            .find("# ---------------------------------------------------------------- exit codes")
+            .unwrap();
+        let end = py.find("# end of exit codes").unwrap();
+        let mut found = Vec::new();
+        for line in py[start..end].lines() {
+            let line = line.split('#').next().unwrap().trim();
+            if let Some((name, value)) = line.split_once('=') {
+                found.push((
+                    name.trim().to_string(),
+                    value.trim().parse::<i32>().unwrap(),
+                ));
+            }
+        }
+        let rust: Vec<(String, i32)> = WorkerCode::ALL
+            .iter()
+            .map(|w| (w.python_name().to_string(), *w as i32))
+            .collect();
+        assert_eq!(found, rust);
+    }
+
+    #[test]
+    fn common_exit_meanings() {
+        let e = |code| WorkerExit {
+            code,
+            ..WorkerExit::default()
+        };
+        assert!(matches!(
+            common_exit(&e(Some(0)), ""),
+            ExitOutcome::Done { .. }
+        ));
+        assert!(matches!(
+            common_exit(&e(Some(8)), ""),
+            ExitOutcome::Failed {
+                kind: ErrorKind::Encrypted,
+                retryable: false,
+                ..
+            }
+        ));
+        assert!(matches!(
+            common_exit(&e(Some(20)), "s"),
+            ExitOutcome::Skipped {
+                kind: ErrorKind::DigitallySigned,
+                ..
+            }
+        ));
+        assert!(matches!(
+            common_exit(&e(Some(3)), ""),
+            ExitOutcome::Fatal { .. }
+        ));
+        assert!(matches!(
+            common_exit(&e(None), ""),
+            ExitOutcome::Failed {
+                kind: ErrorKind::Crashed,
+                retryable: true,
+                ..
+            }
+        ));
+    }
 }

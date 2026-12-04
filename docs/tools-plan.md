@@ -145,7 +145,7 @@ its existing `tests/queue.rs` unchanged apart from the API rename.
   - `bpt_ops/{extract,compress,split,merge}.py`: one `run(spec, ev) -> int` each.
   - `bpt_ops/common.py`: `open_pdf()` (encrypted → code 8, broken → 2), the
     signature check (→ 20), and a `Progress` helper that emits `stage` / `progress`.
-- [ ] **2.2** **One exit-code table**, used by every op:
+- [x] **2.2** **One exit-code table**, used by every op:
   0 ok · 2 invalid input · 3 runtime missing · 4 output error · 6 nothing to do
   (tool-defined: "already has text" / "no text" / "no savings") · 8 encrypted ·
   15 crashed · 20 signed. Mirror it in a Rust `enum WorkerCode` with a comment
