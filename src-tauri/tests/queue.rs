@@ -683,3 +683,57 @@ fn reaps_workers_left_stopped_by_a_crash() {
     // Old engine's supervisor sees its child die; don't let it confuse the test.
     h.engine.stop();
 }
+
+/// D1: two engines on one CPU budget never run more than it allows.
+#[test]
+fn engines_share_the_cpu_budget() {
+    use bulk_pdf_toolbox_lib::shared::{Scheduler, Shared};
+    let Some(rt) = runtime() else { return };
+    let shared = Shared {
+        scheduler: Arc::new(Scheduler::new(2)),
+        ..Shared::new()
+    };
+    let files = tempfile::tempdir().unwrap();
+    let mut engines = Vec::new();
+    for name in ["a", "b"] {
+        let state = tempfile::tempdir().unwrap();
+        let e = Engine::<Ocr>::with_shared(
+            Recorder::default(),
+            state.path().to_path_buf(),
+            Ok(rt.clone()),
+            shared.clone(),
+        );
+        // Each file wants the whole budget.
+        e.set_settings(settings(|s| s.tool.jobs_per_file = 2));
+        e.spawn_loops();
+        let dir = files.path().join(name);
+        std::fs::create_dir(&dir).unwrap();
+        make_pdfs(&rt, &dir, 2, 1, 150, name);
+        e.add_paths(vec![dir]);
+        engines.push((e, state));
+    }
+    for (e, _) in &engines {
+        e.start().unwrap();
+    }
+    let deadline = Instant::now() + Duration::from_secs(180);
+    let mut max_running = 0;
+    loop {
+        let snaps: Vec<_> = engines.iter().map(|(e, _)| e.snapshot()).collect();
+        let running: usize = snaps
+            .iter()
+            .map(|s| count(&s.jobs, JobStatus::Running))
+            .sum();
+        max_running = max_running.max(running);
+        assert!(shared.scheduler.used() <= 2);
+        if snaps.iter().all(|s| count(&s.jobs, JobStatus::Done) == 2) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "timed out");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(
+        max_running, 1,
+        "one 2-unit file at a time across both tools"
+    );
+    assert_eq!(shared.scheduler.used(), 0);
+}

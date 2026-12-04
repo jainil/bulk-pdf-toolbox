@@ -3,6 +3,7 @@ pub mod model;
 pub mod output;
 pub mod proc;
 pub mod runtime;
+pub mod shared;
 pub mod tool;
 pub mod tools;
 

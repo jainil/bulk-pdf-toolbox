@@ -29,6 +29,7 @@ use crate::model::{ErrorKind, Job, JobStatus, ToolSettings};
 use crate::output::{OutputPlan, PlanError};
 use crate::proc::{self, KeepAwake};
 use crate::runtime::OcrRuntime;
+use crate::shared::Shared;
 use crate::tool::{ExitOutcome, Tool, WorkerExit};
 
 const LOG_CAP: usize = 400;
@@ -53,6 +54,8 @@ enum KillReason {
 
 struct Proc {
     pid: u32,
+    /// Scheduler units held while the worker runs.
+    units: u32,
     plan: OutputPlan,
     kill: Option<KillReason>,
     /// `job.active_ms` at the last sign of life from the worker.
@@ -178,7 +181,8 @@ pub trait EventSink: Send + Sync + 'static {
 
 pub struct Engine<T: Tool> {
     inner: Mutex<Inner<T>>,
-    notify: Notify,
+    notify: Arc<Notify>,
+    shared: Shared,
     sink: Box<dyn EventSink>,
     runtime: RwLock<Result<OcrRuntime, String>>,
     state_file: PathBuf,
@@ -199,10 +203,21 @@ fn push_capped(q: &mut VecDeque<String>, line: String, cap: usize) {
 }
 
 impl<T: Tool> Engine<T> {
+    /// An engine with its own (unshared) resources; tests and tools that
+    /// run alone.
     pub fn new(
         sink: impl EventSink,
         dir: PathBuf,
         runtime: Result<OcrRuntime, String>,
+    ) -> Arc<Self> {
+        Self::with_shared(sink, dir, runtime, Shared::new())
+    }
+
+    pub fn with_shared(
+        sink: impl EventSink,
+        dir: PathBuf,
+        runtime: Result<OcrRuntime, String>,
+        shared: Shared,
     ) -> Arc<Self> {
         let _ = std::fs::create_dir_all(&dir);
         let state_file = dir.join("ocr-queue.json");
@@ -250,9 +265,12 @@ impl<T: Tool> Engine<T> {
             }
         }
 
+        let notify = Arc::new(Notify::new());
+        shared.scheduler.register(&notify);
         Arc::new(Engine {
             inner: Mutex::new(inner),
-            notify: Notify::new(),
+            notify,
+            shared,
             sink: Box::new(sink),
             runtime: RwLock::new(runtime),
             state_file,
@@ -563,6 +581,7 @@ impl<T: Tool> Engine<T> {
         for id in ids {
             let p = g.procs.remove(&id).unwrap();
             proc::kill_tree(p.pid);
+            self.shared.scheduler.release(p.units);
             p.plan.discard();
             if let Some(j) = g.jobs.get_mut(&id) {
                 j.reset_to_queued();
@@ -601,7 +620,14 @@ impl<T: Tool> Engine<T> {
             else {
                 break;
             };
-            self.launch(&mut g, &rt, id);
+            let weight = T::cpu_weight(&g.settings.tool);
+            let Some(units) = self.shared.scheduler.try_acquire(weight) else {
+                // Other tools hold the CPU; we are woken when it frees up.
+                break;
+            };
+            if !self.launch(&mut g, &rt, id, units) {
+                self.shared.scheduler.release(units);
+            }
             if g.state != QueueState::Running {
                 break;
             }
@@ -619,7 +645,9 @@ impl<T: Tool> Engine<T> {
         g.keep_awake.set(awake);
     }
 
-    fn launch(self: &Arc<Self>, g: &mut Inner<T>, rt: &OcrRuntime, id: u64) {
+    /// Start a worker for job `id`. Returns false if the job finished
+    /// without one (missing input, output conflict...).
+    fn launch(self: &Arc<Self>, g: &mut Inner<T>, rt: &OcrRuntime, id: u64, units: u32) -> bool {
         let job = g.jobs[&id].clone();
         g.changed.insert(id);
 
@@ -630,6 +658,7 @@ impl<T: Tool> Engine<T> {
             j.message = Some(msg);
             j.finished_at = Some(now_ms());
             g.dirty = true;
+            false
         };
 
         if let Some(gone) = job.sources().into_iter().find(|p| !p.is_file()) {
@@ -724,6 +753,7 @@ impl<T: Tool> Engine<T> {
             id,
             Proc {
                 pid,
+                units,
                 plan,
                 kill: None,
                 last_activity_ms: 0,
@@ -763,6 +793,7 @@ impl<T: Tool> Engine<T> {
             me.on_exit(id, status);
             me.notify.notify_one();
         });
+        true
     }
 
     // ------------------------------------------------------------ worker I/O
@@ -850,6 +881,7 @@ impl<T: Tool> Engine<T> {
         let mut g = self.lock();
         let g = &mut *g;
         let Some(p) = g.procs.remove(&id) else { return };
+        self.shared.scheduler.release(p.units);
         g.changed.insert(id);
         g.dirty = true;
         let max_retries = g.settings.run.max_retries;

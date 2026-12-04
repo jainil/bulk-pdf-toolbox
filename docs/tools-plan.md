@@ -108,7 +108,7 @@ its existing `tests/queue.rs` unchanged apart from the API rename.
       it up on the next launch.
 
 ### 1D. Shared resources across engines
-- [ ] **1.13** **Global worker budget (D1).** Add a `Scheduler` shared by all
+- [x] **1.13** **Global worker budget (D1).** Add a `Scheduler` shared by all
       engines with `capacity = available_parallelism()`. Each launch acquires
       `T::cpu_weight()` units and releases them on exit. Without this, running
       OCR + Compress together oversubscribes the CPU badly.
