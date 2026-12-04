@@ -36,7 +36,7 @@ end** (Phase 9), not one per tool. Work lands on `main` behind the `ready` flag 
 - [x] **0.1** Close PR #1 (in-app updates) without merging. It will be redone
       after this work, on top of the multi-engine architecture (see 9.1), so this
       plan does not depend on it.
-- [ ] **0.2** Settle the open decisions at the end of this doc (D1–D6).
+- [x] **0.2** Settle the open decisions at the end of this doc (D1–D6).
 
 ---
 
@@ -455,14 +455,16 @@ is a **group**.
 
 ## Open decisions
 
-| # | Question | Recommendation |
-|---|---|---|
-| D1 | Can several tools run at once? | Yes, with a **shared CPU budget** (1.13). Running one tool at a time is simpler but feels broken when a 2-hour OCR blocks a 10-second merge. |
-| D2 | Merge: single list, per-folder groups, or both? | Both, on the same group model. Single merge first, then per-folder; per-folder can slip to a follow-up release if needed. |
-| D3 | Compress: ocrmypdf optimizer vs custom pikepdf? | Decide after spike 5.0. Custom pikepdf is expected to win. |
-| D4 | Extract: `.txt` only, or also Markdown / JSON-per-page? | `.txt` only for the first release. JSON per page is cheap to add later. |
-| D5 | Signed PDFs in Split/Merge | Warn, don't block: the source is never modified. Compress follows OCR's opt-in, because it rewrites the file (and may replace it). |
-| D6 | One settings object per tool, or shared output settings? | Per tool. Users want `_ocr` vs `_compressed` suffixes and different folders per tool. |
+Settled 2026-12-05 (0.2): every recommendation below is adopted as the decision.
+
+| # | Question | Recommendation | Decision |
+|---|---|---|---|
+| D1 | Can several tools run at once? | Yes, with a **shared CPU budget** (1.13). Running one tool at a time is simpler but feels broken when a 2-hour OCR blocks a 10-second merge. | Adopted |
+| D2 | Merge: single list, per-folder groups, or both? | Both, on the same group model. Single merge first, then per-folder; per-folder can slip to a follow-up release if needed. | Adopted |
+| D3 | Compress: ocrmypdf optimizer vs custom pikepdf? | Decide after spike 5.0. Custom pikepdf is expected to win. | Pending spike 5.0 |
+| D4 | Extract: `.txt` only, or also Markdown / JSON-per-page? | `.txt` only for the first release. JSON per page is cheap to add later. | Adopted |
+| D5 | Signed PDFs in Split/Merge | Warn, don't block: the source is never modified. Compress follows OCR's opt-in, because it rewrites the file (and may replace it). | Adopted |
+| D6 | One settings object per tool, or shared output settings? | Per tool. Users want `_ocr` vs `_compressed` suffixes and different folders per tool. | Adopted |
 
 ## Future (not planned)
 
