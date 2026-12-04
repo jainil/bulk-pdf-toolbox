@@ -161,7 +161,7 @@ its existing `tests/queue.rs` unchanged apart from the API rename.
 
 ## Phase 3: Generic UI shell (React)
 
-- [ ] **3.1** `lib/api.ts`: every call takes `tool`. `useEngine(tool)` listens on
+- [x] **3.1** `lib/api.ts`: every call takes `tool`. `useEngine(tool)` listens on
       the namespaced events.
 - [ ] **3.2** Extract `components/QueueTool.tsx` from `OcrTool.tsx`: toolbar
       (Add files / folder / Start / Pause / Stop), filters, search, selection,

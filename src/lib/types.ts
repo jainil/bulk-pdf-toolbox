@@ -49,12 +49,30 @@ export interface Job {
   activeMs: number;
 }
 
+export type ToolId = "ocr" | "extract" | "compress" | "split" | "merge";
+
 export type QueueState = "idle" | "running" | "paused";
 export type OcrMode = "default" | "skip" | "redo" | "force";
 export type OutputMode = "suffix" | "folder" | "replace";
 export type ConflictPolicy = "rename" | "overwrite" | "skip";
 
-export interface Settings {
+/** Output options every tool has (each tool keeps its own copy). */
+export interface OutputSettings {
+  outputMode: OutputMode;
+  suffix: string;
+  outputDir: string | null;
+  conflict: ConflictPolicy;
+}
+
+/** Queue options every tool has. */
+export interface RunSettings {
+  parallelFiles: number;
+  maxRetries: number;
+  stallTimeoutMin: number;
+}
+
+/** Bulk OCR's settings (flat: OCR options + output + run). */
+export interface Settings extends OutputSettings, RunSettings {
   languages: string[];
   mode: OcrMode;
   outputType: "auto" | "pdfa" | "pdf";
@@ -63,23 +81,16 @@ export interface Settings {
   rotatePages: boolean;
   sidecar: boolean;
   invalidateSignatures: boolean;
-  outputMode: OutputMode;
-  suffix: string;
-  outputDir: string | null;
-  conflict: ConflictPolicy;
-  parallelFiles: number;
   jobsPerFile: number;
-  maxRetries: number;
-  stallTimeoutMin: number;
 }
 
-export interface Meta {
+export interface Meta<S = Settings> {
   state: QueueState;
   fatal: string | null;
-  settings: Settings;
+  settings: S;
 }
 
-export interface Snapshot extends Meta {
+export interface Snapshot<S = Settings> extends Meta<S> {
   jobs: Job[];
 }
 

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "../../lib/api";
+import type { ToolApi } from "../../lib/api";
 import type { Job } from "../../lib/types";
 import { fileName } from "../../lib/format";
 import { Icon } from "../../components/Icon";
 
-export function LogModal({ job, onClose }: { job: Job | undefined; onClose: () => void }) {
+export function LogModal({ q, job, onClose }: { q: ToolApi; job: Job | undefined; onClose: () => void }) {
   const [lines, setLines] = useState<string[]>([]);
   const end = useRef<HTMLDivElement>(null);
   const live = job?.status === "running" || job?.status === "paused";
@@ -12,14 +12,14 @@ export function LogModal({ job, onClose }: { job: Job | undefined; onClose: () =
   useEffect(() => {
     if (!job) return;
     let alive = true;
-    const load = () => api.jobLog(job.id).then((l) => alive && setLines(l));
+    const load = () => q.jobLog(job.id).then((l) => alive && setLines(l));
     load();
     const t = live ? setInterval(load, 1000) : undefined;
     return () => {
       alive = false;
       if (t) clearInterval(t);
     };
-  }, [job?.id, live]);
+  }, [q, job?.id, live]);
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });

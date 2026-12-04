@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api } from "../../lib/api";
+import { api, toolApi } from "../../lib/api";
 import { useEngine, type FinishedEvent } from "../../lib/store";
-import type { Job, JobStatus, RuntimeInfo } from "../../lib/types";
+import type { Job, JobStatus, RuntimeInfo, Settings } from "../../lib/types";
 import { duration, plural } from "../../lib/format";
 import { Icon } from "../../components/Icon";
 import { JobTable } from "./JobTable";
@@ -28,6 +28,8 @@ interface Toast {
   tone: "info" | "ok" | "warn" | "error";
 }
 
+const q = toolApi<Settings>("ocr");
+
 export function OcrTool() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toast = useCallback((text: string, tone: Toast["tone"] = "info") => {
@@ -46,7 +48,7 @@ export function OcrTool() {
     [toast],
   );
 
-  const { meta, setMeta, list, version, resync } = useEngine(onFinished);
+  const { meta, setMeta, list, version, resync } = useEngine<Settings>("ocr", onFinished);
   const jobs = list();
   const [runtime, setRuntime] = useState<RuntimeInfo | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
@@ -69,7 +71,7 @@ export function OcrTool() {
       if (!paths.length) return;
       setAdding(true);
       try {
-        const r = await api.addPaths(paths);
+        const r = await q.addPaths(paths);
         const parts = [`Added ${plural(r.added, "PDF")}`];
         if (r.duplicates) parts.push(`${r.duplicates} already in list`);
         if (r.ignored) parts.push(`${r.ignored} not PDFs`);
@@ -185,7 +187,7 @@ export function OcrTool() {
       } else if (e.key === "Escape") {
         setSelected(new Set());
       } else if ((e.key === "Backspace" || e.key === "Delete") && selected.size) {
-        api.remove([...selected]);
+        q.remove([...selected]);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -245,7 +247,7 @@ export function OcrTool() {
               </div>
               <div className="group">
                 {state === "running" ? (
-                  <button className="btn primary" onClick={() => run(api.pause)} title={suspendable ? "Suspend all work immediately" : "Finish current files, then pause"}>
+                  <button className="btn primary" onClick={() => run(q.pause)} title={suspendable ? "Suspend all work immediately" : "Finish current files, then pause"}>
                     <Icon name="pause" /> Pause
                   </button>
                 ) : (
@@ -258,9 +260,9 @@ export function OcrTool() {
                         if (saveTimer.current && meta) {
                           clearTimeout(saveTimer.current);
                           saveTimer.current = null;
-                          await api.setSettings(meta.settings);
+                          await q.setSettings(meta.settings);
                         }
-                        await api.start();
+                        await q.start();
                       })
                     }
                   >
@@ -270,7 +272,7 @@ export function OcrTool() {
                 <button
                   className="btn"
                   disabled={state === "idle" && stats.c.running + stats.c.paused === 0}
-                  onClick={() => run(api.stop)}
+                  onClick={() => run(q.stop)}
                   title="Stop processing; files in progress go back to the queue"
                 >
                   <Icon name="stop" /> Stop
@@ -278,20 +280,20 @@ export function OcrTool() {
               </div>
               <div className="spacer" />
               <div className="group">
-                <button className="btn ghost" disabled={!stats.c.failed} onClick={() => run(api.retryFailed)}>
+                <button className="btn ghost" disabled={!stats.c.failed} onClick={() => run(q.retryFailed)}>
                   <Icon name="retry" /> Retry failed
                 </button>
                 <button
                   className="btn ghost"
                   disabled={!(stats.c.done + stats.c.skipped + stats.c.cancelled)}
-                  onClick={() => run(() => api.clear(["done", "skipped", "cancelled"]))}
+                  onClick={() => run(() => q.clear(["done", "skipped", "cancelled"]))}
                 >
                   Clear finished
                 </button>
                 <button
                   className="btn ghost danger"
                   disabled={!stats.total || stats.c.running + stats.c.paused === stats.total}
-                  onClick={() => run(() => api.clear(["queued", "done", "skipped", "cancelled", "failed"]))}
+                  onClick={() => run(() => q.clear(["queued", "done", "skipped", "cancelled", "failed"]))}
                   title="Remove every file that is not being processed"
                 >
                   Clear all
@@ -327,16 +329,16 @@ export function OcrTool() {
             {selected.size > 0 ? (
               <div className="list-controls selection-bar">
                 <span>{selected.size} selected</span>
-                <button className="btn small" disabled={!selectedJobs.some((j) => j.status === "queued")} onClick={() => run(() => api.prioritize(selIds).then(resync))}>
+                <button className="btn small" disabled={!selectedJobs.some((j) => j.status === "queued")} onClick={() => run(() => q.prioritize(selIds).then(resync))}>
                   <Icon name="up" /> Process next
                 </button>
-                <button className="btn small" disabled={!selectedJobs.some((j) => ["done", "failed", "skipped", "cancelled"].includes(j.status))} onClick={() => run(() => api.retry(selIds))}>
+                <button className="btn small" disabled={!selectedJobs.some((j) => ["done", "failed", "skipped", "cancelled"].includes(j.status))} onClick={() => run(() => q.retry(selIds))}>
                   <Icon name="retry" /> Re-run
                 </button>
-                <button className="btn small" disabled={!selectedJobs.some((j) => ["queued", "running", "paused"].includes(j.status))} onClick={() => run(() => api.cancel(selIds))}>
+                <button className="btn small" disabled={!selectedJobs.some((j) => ["queued", "running", "paused"].includes(j.status))} onClick={() => run(() => q.cancel(selIds))}>
                   <Icon name="x" /> Cancel
                 </button>
-                <button className="btn small danger" disabled={!selectedJobs.some((j) => j.status !== "running" && j.status !== "paused")} onClick={() => run(() => api.remove(selIds))}>
+                <button className="btn small danger" disabled={!selectedJobs.some((j) => j.status !== "running" && j.status !== "paused")} onClick={() => run(() => q.remove(selIds))}>
                   <Icon name="trash" /> Remove
                 </button>
                 <div className="spacer" />
@@ -383,6 +385,7 @@ export function OcrTool() {
                   setSelected={setSelected}
                   onShowLog={setLogJob}
                   onError={(e) => toast(e, "error")}
+                  q={q}
                   queueState={state}
                 />
                 {dragging && <div className="drop-overlay">Drop to add PDFs</div>}
@@ -400,13 +403,13 @@ export function OcrTool() {
             onChange={(s) => {
               setMeta({ ...meta, settings: s });
               if (saveTimer.current) clearTimeout(saveTimer.current);
-              saveTimer.current = setTimeout(() => api.setSettings(s), 300);
+              saveTimer.current = setTimeout(() => q.setSettings(s), 300);
             }}
           />
         )}
       </div>
 
-      {logJob != null && <LogModal job={jobs.find((j) => j.id === logJob) as Job | undefined} onClose={() => setLogJob(null)} />}
+      {logJob != null && <LogModal q={q} job={jobs.find((j) => j.id === logJob) as Job | undefined} onClose={() => setLogJob(null)} />}
 
       {confirmQuit && (
         <div className="modal-backdrop">

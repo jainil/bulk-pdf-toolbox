@@ -1,7 +1,7 @@
 import { memo, useRef } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { Job, QueueState } from "../../lib/types";
-import { api } from "../../lib/api";
+import { api, type ToolApi } from "../../lib/api";
 import { FILE_MANAGER, bytes, dirName, duration, fileName, tildify } from "../../lib/format";
 import { Icon } from "../../components/Icon";
 
@@ -14,9 +14,10 @@ interface Props {
   onShowLog: (id: number) => void;
   onError: (msg: string) => void;
   queueState: QueueState;
+  q: ToolApi;
 }
 
-export function JobTable({ jobs, selected, setSelected, onShowLog, onError, queueState }: Props) {
+export function JobTable({ jobs, selected, setSelected, onShowLog, onError, queueState, q }: Props) {
   const parent = useRef<HTMLDivElement>(null);
   const anchor = useRef<number | null>(null);
   const v = useVirtualizer({
@@ -87,7 +88,7 @@ export function JobTable({ jobs, selected, setSelected, onShowLog, onError, queu
                 onClick={(e) => onRowClick(e, item.index)}
                 onDoubleClick={() => j.output && safe(api.openPath(j.output))}
               >
-                <Row job={j} selected={selected.has(j.id)} onShowLog={onShowLog} safe={safe} queueState={queueState} />
+                <Row job={j} selected={selected.has(j.id)} onShowLog={onShowLog} safe={safe} queueState={queueState} q={q} />
               </div>
             );
           })}
@@ -160,7 +161,9 @@ const Row = memo(function Row({
   onShowLog,
   safe,
   queueState,
+  q,
 }: {
+  q: ToolApi;
   job: Job;
   selected: boolean;
   onShowLog: (id: number) => void;
@@ -239,7 +242,7 @@ const Row = memo(function Row({
           </>
         )}
         {(j.status === "failed" || j.status === "cancelled" || j.status === "skipped") && (
-          <button className="icon-btn" title="Retry" onClick={() => safe(api.retry([j.id]))}>
+          <button className="icon-btn" title="Retry" onClick={() => safe(q.retry([j.id]))}>
             <Icon name="retry" />
           </button>
         )}
@@ -249,12 +252,12 @@ const Row = memo(function Row({
           </button>
         )}
         {(active || j.status === "queued") && (
-          <button className="icon-btn" title="Cancel" onClick={() => safe(api.cancel([j.id]))}>
+          <button className="icon-btn" title="Cancel" onClick={() => safe(q.cancel([j.id]))}>
             <Icon name="x" />
           </button>
         )}
         {!active && (
-          <button className="icon-btn" title="Remove from list" onClick={() => safe(api.remove([j.id]))}>
+          <button className="icon-btn" title="Remove from list" onClick={() => safe(q.remove([j.id]))}>
             <Icon name="trash" />
           </button>
         )}
