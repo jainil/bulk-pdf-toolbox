@@ -59,7 +59,7 @@ its existing `tests/queue.rs` unchanged apart from the API rename.
       validates itself. Per-tool rules: for example, Extract text forbids `Replace`.
 
 ### 1B. The `Tool` trait
-- [ ] **1.5** New `src-tauri/src/tool.rs`:
+- [x] **1.5** New `src-tauri/src/tool.rs`:
   ```rust
   pub trait Tool: Send + Sync + 'static {
       const ID: &'static str;                 // "ocr", "extract", …
