@@ -130,6 +130,8 @@ its existing `tests/queue.rs` unchanged apart from the API rename.
       worker entry point (Phase 2).
 - [ ] **1.20** Update `tests/queue.rs` to the new API. **All existing tests must
       pass on macOS and Windows CI before continuing.**
+      *Status: tests updated and green locally on macOS (plus a new shared-budget
+      test). Windows CI not run yet: the branch hasn't been pushed.*
 
 ---
 
