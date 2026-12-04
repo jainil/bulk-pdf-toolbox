@@ -94,6 +94,14 @@ h1, h2, h3, h4, p, dl, dd { margin: 0; }
 .nav-item.active { background: var(--island); box-shadow: 0 0 0 1px var(--border), var(--island-shadow); font-weight: 600; }
 .nav-item:disabled { color: var(--faint); }
 .nav-item .soon { margin-left: auto; font-size: 11px; border: 1px solid var(--border-strong); border-radius: 10px; padding: 0 7px; }
+.update-card { margin-top: auto; background: var(--island); border: 1px solid var(--border); box-shadow: var(--island-shadow); border-radius: var(--radius); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.update-title { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 13px; color: var(--accent); }
+.update-title span { color: var(--text); }
+.update-sub { font-size: 12px; color: var(--muted); }
+.update-error { font-size: 12px; color: var(--err); line-height: 1.4; user-select: text; -webkit-user-select: text; overflow-wrap: anywhere; }
+.update-bar { height: 4px; border-radius: 2px; background: var(--island-2); overflow: hidden; }
+.update-bar > div { height: 100%; background: var(--accent); transition: width 0.2s; }
+.update-actions { display: flex; gap: 6px; }
 
 /* ---------- tool layout */
 .main { min-width: 0; height: 100%; }

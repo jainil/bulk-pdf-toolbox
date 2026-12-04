@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { AddResult, JobStatus, RuntimeInfo, Settings, Snapshot } from "./types";
+import type { AddResult, JobStatus, RuntimeInfo, Settings, Snapshot, UpdateInfo } from "./types";
 
 export const api = {
   snapshot: () => invoke<Snapshot>("get_snapshot"),
@@ -19,4 +19,9 @@ export const api = {
   openPath: (path: string) => invoke<void>("open_path", { path }),
   revealPath: (path: string) => invoke<void>("reveal_path", { path }),
   quit: () => invoke<void>("quit_app"),
+  checkUpdate: () => invoke<UpdateInfo | null>("check_update"),
+  /** Downloads, installs and restarts; only returns (rejecting) on failure. */
+  installUpdate: () => invoke<void>("install_update"),
+  isBusy: () => invoke<boolean>("is_busy"),
+  restart: () => invoke<void>("restart_app"),
 };

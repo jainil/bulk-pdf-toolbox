@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Icon } from "./components/Icon";
+import { UpdateCard } from "./components/UpdateCard";
 import { OcrTool } from "./tools/ocr/OcrTool";
 
 const TOOLS = [
@@ -35,6 +36,7 @@ export default function App() {
             {!t.ready && <span className="soon">Soon</span>}
           </button>
         ))}
+        <UpdateCard />
       </nav>
       <main className="main">{tool === "ocr" && <OcrTool />}</main>
     </div>
