@@ -51,6 +51,8 @@ export interface ToolProps {
   /** The tool is the visible one (tools stay mounted when hidden). */
   active: boolean;
   onStatus?: (s: ToolStatus) => void;
+  /** Hand files to another tool and show it ("Send to Bulk OCR"). */
+  sendTo?: (tool: ToolId, paths: string[]) => void;
 }
 
 export interface QueueToolProps<S extends RunSettings> extends ToolProps {

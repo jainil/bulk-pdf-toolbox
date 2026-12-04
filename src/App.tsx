@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Icon } from "./components/Icon";
-import { api } from "./lib/api";
+import { api, toolApi } from "./lib/api";
 import { RuntimeContext } from "./lib/runtime";
 import type { RuntimeInfo, ToolId } from "./lib/types";
 import type { ToolProps, ToolStatus } from "./components/QueueTool";
@@ -49,6 +49,14 @@ export default function App() {
     };
   }, []);
 
+  // Cross-tool actions: queue the files in the other tool and switch to it.
+  const sendTo = useCallback((target: ToolId, paths: string[]) => {
+    toolApi(target)
+      .addPaths(paths)
+      .catch((e) => console.error(e));
+    setTool(target);
+  }, []);
+
   return (
     <RuntimeContext.Provider value={runtime}>
       <div className="app">
@@ -79,7 +87,7 @@ export default function App() {
           {/* Every tool stays mounted so background queues keep their state. */}
           {TOOLS.filter((t) => isReady(t) && t.Component).map(({ id, Component }) => (
             <div key={id} className="tool-slot" hidden={tool !== id}>
-              {Component && <Component active={tool === id} onStatus={onStatus[id]} />}
+              {Component && <Component active={tool === id} onStatus={onStatus[id]} sendTo={sendTo} />}
             </div>
           ))}
         </main>

@@ -216,7 +216,7 @@ architecture.
 
 **UI**
 - [x] **4.9** Settings panel and a "Text pages" column (`12/12`, or `9/12 ⚠`).
-- [ ] **4.10** Action on NoText / partial rows: **"Send to Bulk OCR"**. It calls
+- [x] **4.10** Action on NoText / partial rows: **"Send to Bulk OCR"**. It calls
       `add_paths("ocr", …)` and switches tabs. This is the first cross-tool action.
 
 **Tests**
