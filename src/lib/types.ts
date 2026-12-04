@@ -13,6 +13,7 @@ export type ErrorKind =
   | "missing_input"
   | "already_has_text"
   | "no_text"
+  | "no_savings"
   | "digitally_signed"
   | "output_exists"
   | "output_error"

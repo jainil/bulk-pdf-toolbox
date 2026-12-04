@@ -296,11 +296,11 @@ architecture.
 - [x] **5.6** Progress: stage "Images" (per image), then stage "Saving".
 
 **Rust / UI**
-- [ ] **5.7** `tools/compress.rs`: settings, map `6` → Skipped
+- [x] **5.7** `tools/compress.rs`: settings, map `6` → Skipped
       `NoSavings`, and `extra.savedBytes`.
 - [ ] **5.8** Columns: `Before → After (-43%)`. Header total: "Saved 1.2 GB
       across 340 files".
-- [ ] **5.9** Default output: suffix `_compressed`.
+- [x] **5.9** Default output: suffix `_compressed`.
 
 **Tests**
 - [ ] **5.10** e2e: a scanned 300-dpi PDF comes out smaller, and its pages render

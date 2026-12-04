@@ -19,6 +19,7 @@ use model::JobStatus;
 use runtime::{Runtime, RuntimeInfo};
 use serde_json::Value;
 use shared::Shared;
+use tools::compress::Compress;
 use tools::extract::Extract;
 use tools::ocr::Ocr;
 
@@ -164,7 +165,8 @@ pub fn run() {
                 .unwrap_or_else(|_| std::env::temp_dir().join("bulk-pdf-toolbox"));
             let mut engines = Engines::new(Shared::new());
             engines.add::<Ocr>(TauriSink(app.handle().clone()), dir.clone(), rt.clone());
-            engines.add::<Extract>(TauriSink(app.handle().clone()), dir, rt.clone());
+            engines.add::<Extract>(TauriSink(app.handle().clone()), dir.clone(), rt.clone());
+            engines.add::<Compress>(TauriSink(app.handle().clone()), dir, rt.clone());
             app.manage(engines);
             app.manage(AppRuntime(rt));
             Ok(())

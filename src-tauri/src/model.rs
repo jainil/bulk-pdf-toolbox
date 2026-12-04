@@ -36,6 +36,8 @@ pub enum ErrorKind {
     AlreadyHasText,
     /// Extract text: no page has a text layer (needs OCR first).
     NoText,
+    /// Compress: the result wouldn't be meaningfully smaller.
+    NoSavings,
     /// Digitally signed; skipped unless the user allows invalidating it.
     DigitallySigned,
     OutputExists,
