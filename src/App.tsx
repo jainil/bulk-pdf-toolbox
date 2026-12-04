@@ -13,7 +13,7 @@ const TOOLS: { id: ToolId; name: string; icon: string; ready: boolean; Component
   { id: "merge", name: "Merge", icon: "merge", ready: false },
   { id: "split", name: "Split", icon: "split", ready: false },
   { id: "compress", name: "Compress", icon: "compress", ready: false },
-  { id: "extract", name: "Extract text", icon: "text", ready: false, Component: ExtractTool },
+  { id: "extract", name: "Extract text", icon: "text", ready: true, Component: ExtractTool },
 ];
 
 // Unfinished tools are hidden in release builds; dev builds show them.
