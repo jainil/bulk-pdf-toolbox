@@ -612,11 +612,7 @@ impl<T: Tool> Engine<T> {
             };
             return finish(g, JobStatus::Failed, Some(ErrorKind::MissingInput), msg);
         }
-        let taken: HashSet<PathBuf> = g
-            .procs
-            .values()
-            .map(|p| p.plan.final_path.clone())
-            .collect();
+        let taken: HashSet<PathBuf> = g.procs.values().flat_map(|p| p.plan.reserved()).collect();
         let plan = match T::plan(&job, &g.settings, &taken) {
             Ok(p) => p,
             Err(PlanError::Exists(p)) => {
@@ -688,7 +684,7 @@ impl<T: Tool> Engine<T> {
         );
         push_capped(
             log,
-            format!("── output: {}", plan.final_path.display()),
+            format!("── output: {}", plan.output.display()),
             LOG_CAP,
         );
 
@@ -876,9 +872,16 @@ impl<T: Tool> Engine<T> {
                         Ok(note) => {
                             j.status = JobStatus::Done;
                             j.progress = 1.0;
-                            j.output = Some(p.plan.final_path.clone());
-                            j.output_size =
-                                std::fs::metadata(&p.plan.final_path).ok().map(|m| m.len());
+                            j.output = Some(p.plan.output.clone());
+                            if p.plan.partial_dir.is_some() {
+                                j.outputs = p
+                                    .plan
+                                    .artifacts
+                                    .iter()
+                                    .map(|a| a.final_path.clone())
+                                    .collect();
+                            }
+                            j.output_size = p.plan.output_size();
                             j.message = message.or(note);
                             j.extra = extra;
                             None
@@ -1129,7 +1132,7 @@ fn persist_json<T: Tool>(g: &Inner<T>) -> Vec<u8> {
         in_flight: g
             .procs
             .values()
-            .map(|p| (p.pid, p.plan.partial_path.clone()))
+            .map(|p| (p.pid, p.plan.partial_path().to_path_buf()))
             .collect(),
     };
     serde_json::to_vec(&p).unwrap_or_default()

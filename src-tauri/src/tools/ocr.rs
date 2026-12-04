@@ -134,8 +134,10 @@ impl Tool for Ocr {
     fn worker_spec(job: &Job, plan: &OutputPlan, s: &ToolSettings<OcrSettings>) -> Value {
         json!({
             "input": job.input,
-            "output": plan.partial_path,
-            "options": s.tool.ocrmypdf_options(plan.sidecar_partial.as_deref()),
+            "output": plan.partial_path(),
+            "options": s.tool.ocrmypdf_options(
+                plan.artifacts.get(1).map(|a| a.partial_path.as_path())
+            ),
         })
     }
 
@@ -160,7 +162,7 @@ impl Tool for Ocr {
         match exit.code {
             // Strict PDF/A with the internal backend exits 10 without
             // writing anything; without a partial file it is a failure.
-            Some(10) if !plan.partial_path.is_file() => failed(
+            Some(10) if !plan.partial_path().is_file() => failed(
                 false,
                 ErrorKind::Other,
                 "Can't be made into valid PDF/A — choose Auto or Plain PDF format".into(),
@@ -240,10 +242,14 @@ mod tests {
     fn plan() -> OutputPlan {
         let d = std::env::temp_dir().join("bpt-ocr-map-exit");
         OutputPlan {
-            final_path: d.join("a_ocr.pdf"),
-            partial_path: d.join(".a_ocr.1.bpt-partial.pdf"),
-            sidecar_final: None,
-            sidecar_partial: None,
+            artifacts: vec![crate::output::Artifact {
+                final_path: d.join("a_ocr.pdf"),
+                partial_path: d.join(".a_ocr.1.bpt-partial.pdf"),
+                optional: false,
+            }],
+            partial_dir: None,
+            output: d.join("a_ocr.pdf"),
+            set_folder: None,
             replace_original: false,
         }
     }

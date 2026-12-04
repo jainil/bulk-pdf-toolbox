@@ -92,7 +92,7 @@ its existing `tests/queue.rs` unchanged apart from the API rename.
       stats, such as `{ "partCount": 7 }`, `{ "savedBytes": … }` or
       `{ "pagesWithoutText": 3 }`. Columns render it. This avoids a growing pile
       of optional fields.
-- [ ] **1.11** Generalize `OutputPlan` to `Vec<Artifact { final_path, partial_path }>`
+- [x] **1.11** Generalize `OutputPlan` to `Vec<Artifact { final_path, partial_path }>`
       plus an optional `partial_dir`. Commit rules:
   - 1 artifact: today's atomic rename.
   - N artifacts (Split): the worker writes into a hidden
