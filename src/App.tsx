@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Icon } from "./components/Icon";
 import { api } from "./lib/api";
 import { RuntimeContext } from "./lib/runtime";
 import type { RuntimeInfo, ToolId } from "./lib/types";
-import type { ToolProps } from "./components/QueueTool";
+import type { ToolProps, ToolStatus } from "./components/QueueTool";
 import { OcrTool } from "./tools/ocr/OcrTool";
 
 const TOOLS: { id: ToolId; name: string; icon: string; ready: boolean; Component?: (p: ToolProps) => React.ReactNode }[] = [
@@ -19,6 +19,15 @@ export default function App() {
   const [tool, setTool] = useState<ToolId>("ocr");
   const [runtime, setRuntime] = useState<RuntimeInfo | null>(null);
   const [confirmQuit, setConfirmQuit] = useState(false);
+  const [status, setStatus] = useState<Partial<Record<ToolId, ToolStatus>>>({});
+  // One stable callback per tool.
+  const onStatus = useMemo(
+    () =>
+      Object.fromEntries(
+        TOOLS.map((t) => [t.id, (s: ToolStatus) => setStatus((m) => ({ ...m, [t.id]: s }))]),
+      ) as Record<ToolId, (s: ToolStatus) => void>,
+    [],
+  );
 
   useEffect(() => {
     api.runtimeInfo().then(setRuntime);
@@ -54,6 +63,7 @@ export default function App() {
               <Icon name={t.icon} />
               <span>{t.name}</span>
               {!t.ready && <span className="soon">Soon</span>}
+              {t.ready && <NavStatus s={status[t.id]} />}
             </button>
           ))}
         </nav>
@@ -61,7 +71,7 @@ export default function App() {
           {/* Every tool stays mounted so background queues keep their state. */}
           {TOOLS.filter((t) => t.ready && t.Component).map(({ id, Component }) => (
             <div key={id} className="tool-slot" hidden={tool !== id}>
-              {Component && <Component active={tool === id} />}
+              {Component && <Component active={tool === id} onStatus={onStatus[id]} />}
             </div>
           ))}
         </main>
@@ -85,4 +95,24 @@ export default function App() {
       </div>
     </RuntimeContext.Provider>
   );
+}
+
+/** Running: a progress ring; paused: an amber ring; failures: a red dot. */
+function NavStatus({ s }: { s?: ToolStatus }) {
+  if (!s) return null;
+  const working = s.state !== "idle" && (s.busy > 0 || s.state === "paused");
+  if (working) {
+    const radius = 6;
+    const c = 2 * Math.PI * radius;
+    return (
+      <span className={`nav-status ring ${s.state}`} title={`${s.state === "paused" ? "Paused" : "Running"} · ${Math.round(s.pct * 100)}%`}>
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
+          <circle cx="8" cy="8" r={radius} className="track" />
+          <circle cx="8" cy="8" r={radius} className="fill" strokeDasharray={`${c * s.pct} ${c}`} transform="rotate(-90 8 8)" />
+        </svg>
+      </span>
+    );
+  }
+  if (s.failed > 0) return <span className="nav-status dot failed" title={`${s.failed} failed`} />;
+  return null;
 }

@@ -4,7 +4,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { toolApi } from "../lib/api";
 import { useRuntime } from "../lib/runtime";
 import { useEngine, type FinishedEvent } from "../lib/store";
-import type { Job, JobStatus, RunSettings, RuntimeInfo, ToolId } from "../lib/types";
+import type { Job, JobStatus, QueueState, RunSettings, RuntimeInfo, ToolId } from "../lib/types";
 import { duration, plural } from "../lib/format";
 import { Icon } from "./Icon";
 import { JobTable, type Column } from "./JobTable";
@@ -36,10 +36,21 @@ export interface SettingsPanelProps<S> {
   onClose: () => void;
 }
 
+/** A tool's queue at a glance, for the sidebar. */
+export interface ToolStatus {
+  state: QueueState;
+  /** 0..1 over the whole list. */
+  pct: number;
+  /** Files being processed now. */
+  busy: number;
+  failed: number;
+}
+
 /** What App passes to every tool. */
 export interface ToolProps {
   /** The tool is the visible one (tools stay mounted when hidden). */
   active: boolean;
+  onStatus?: (s: ToolStatus) => void;
 }
 
 export interface QueueToolProps<S extends RunSettings> extends ToolProps {
@@ -67,6 +78,7 @@ export function QueueTool<S extends RunSettings>({
   columns,
   rowActions,
   active,
+  onStatus,
 }: QueueToolProps<S>) {
   const q = useMemo(() => toolApi<S>(tool), [tool]);
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -191,6 +203,10 @@ export function QueueTool<S extends RunSettings>({
   }, [visible]);
 
   const state = meta?.state ?? "idle";
+  const busy = stats.c.running + stats.c.paused;
+  useEffect(() => {
+    onStatus?.({ state, pct: stats.pct, busy, failed: stats.c.failed });
+  }, [onStatus, state, stats.pct, busy, stats.c.failed]);
   const canStart = stats.c.queued > 0 || stats.c.running + stats.c.paused > 0;
   const suspendable = runtime?.supportsSuspend ?? true;
 

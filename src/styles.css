@@ -98,6 +98,13 @@ h1, h2, h3, h4, p, dl, dd { margin: 0; }
 /* ---------- tool layout */
 .main { min-width: 0; height: 100%; }
 .tool-slot { height: 100%; }
+.nav-status { margin-left: auto; display: grid; place-items: center; }
+.nav-status.ring circle { fill: none; stroke-width: 2.2; }
+.nav-status.ring .track { stroke: var(--island-2); }
+.nav-status.ring .fill { stroke: var(--accent); stroke-linecap: round; transition: stroke-dasharray 0.3s; }
+.nav-status.ring.paused .fill { stroke: var(--paused); }
+.nav-status.dot { width: 7px; height: 7px; border-radius: 50%; margin-right: 4px; }
+.nav-status.dot.failed { background: var(--err); }
 .tool-slot[hidden] { display: none; }
 .tool { display: flex; flex-direction: column; height: 100%; padding: 0 var(--gap) var(--gap) 0; position: relative; }
 .tool-header { display: flex; align-items: center; justify-content: space-between; padding: 18px 8px 12px 6px; flex: none; }

@@ -176,7 +176,7 @@ its existing `tests/queue.rs` unchanged apart from the API rename.
       to `App.tsx`. Both are global, not per tool.
 - [x] **3.6** Keep every tool mounted and hide the inactive ones, or resync on
       mount. Drag-and-drop goes only to the visible tool.
-- [ ] **3.7** Sidebar: a small running/paused dot and a progress ring per tool, so
+- [x] **3.7** Sidebar: a small running/paused dot and a progress ring per tool, so
       background queues stay visible.
 - [ ] **3.8** `dev/mockBackend.ts`: mock per tool, so UI work runs in a browser.
 - [ ] **3.9** `OcrTool` becomes a thin wrapper around `QueueTool`. Do a visual
