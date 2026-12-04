@@ -219,7 +219,8 @@ impl<T: Tool> Engine<T> {
         shared: Shared,
     ) -> Arc<Self> {
         let _ = std::fs::create_dir_all(&dir);
-        let state_file = dir.join("ocr-queue.json");
+        // OCR's is still `ocr-queue.json`, so v0.1 queues survive the update.
+        let state_file = dir.join(format!("{}-queue.json", T::ID));
 
         let mut inner = Inner {
             jobs: IndexMap::new(),

@@ -124,7 +124,7 @@ its existing `tests/queue.rs` unchanged apart from the API rename.
       returning an error for an unknown tool. `runtime_info` stays global.
 - [x] **1.17** Namespace the events as `engine://{tool}/jobs`, `/meta` and
       `/finished`.
-- [ ] **1.18** State files: `{tool}-queue.json`. OCR keeps `ocr-queue.json`, so
+- [x] **1.18** State files: `{tool}-queue.json`. OCR keeps `ocr-queue.json`, so
       existing queues survive the update.
 - [ ] **1.19** Rename `OcrRuntime` to `Runtime`. `rt.worker` becomes the generic
       worker entry point (Phase 2).
