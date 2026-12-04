@@ -1,4 +1,5 @@
 pub mod engine;
+pub mod engines;
 pub mod model;
 pub mod output;
 pub mod proc;
@@ -14,8 +15,10 @@ use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 use tauri_plugin_opener::OpenerExt;
 
 use engine::{AddResult, Engine, EventSink, Snapshot};
+use engines::Engines;
 use model::{JobStatus, Settings};
 use runtime::RuntimeInfo;
+use shared::Shared;
 use tools::ocr::Ocr;
 
 type Eng<'a> = State<'a, Arc<Engine<Ocr>>>;
@@ -125,8 +128,8 @@ fn reveal_path(app: tauri::AppHandle, path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn quit_app(app: tauri::AppHandle, engine: Eng) {
-    engine.shutdown();
+fn quit_app(app: tauri::AppHandle, engines: State<'_, Engines>) {
+    engines.shutdown_all();
     app.exit(0);
 }
 
@@ -141,15 +144,15 @@ pub fn run() {
                 .path()
                 .app_data_dir()
                 .unwrap_or_else(|_| std::env::temp_dir().join("bulk-pdf-toolbox"));
-            let engine = Engine::<Ocr>::new(TauriSink(app.handle().clone()), dir, rt);
-            engine.spawn_loops();
-            app.manage(engine);
+            let mut engines = Engines::new(Shared::new());
+            let ocr = engines.add::<Ocr>(TauriSink(app.handle().clone()), dir, rt);
+            app.manage(ocr);
+            app.manage(engines);
             Ok(())
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
-                let engine = window.state::<Arc<Engine<Ocr>>>();
-                if engine.is_busy() {
+                if window.state::<Engines>().is_busy() {
                     api.prevent_close();
                     let _ = window.emit("app://confirm-quit", ());
                 }
@@ -182,12 +185,12 @@ pub fn run() {
         RunEvent::ExitRequested {
             code: None, api, ..
         } => {
-            if handle.state::<Arc<Engine<Ocr>>>().is_busy() {
+            if handle.state::<Engines>().is_busy() {
                 api.prevent_exit();
                 let _ = handle.emit("app://confirm-quit", ());
             }
         }
-        RunEvent::Exit => handle.state::<Arc<Engine<Ocr>>>().shutdown(),
+        RunEvent::Exit => handle.state::<Engines>().shutdown_all(),
         _ => {}
     });
 }

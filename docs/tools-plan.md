@@ -115,7 +115,7 @@ its existing `tests/queue.rs` unchanged apart from the API rename.
 - [x] **1.14** Turn keep-awake into a single ref-counted `KeepAwake` shared by all
       engines. Today it lives in `Inner` per engine and would flap when one queue
       finishes while another runs.
-- [ ] **1.15** `is_busy` / `shutdown` for quit confirmation iterate over every
+- [x] **1.15** `is_busy` / `shutdown` for quit confirmation iterate over every
       engine. Expose them as one `Engines::shutdown_all()` so the redone updater
       (9.1) can call it before installing.
 
