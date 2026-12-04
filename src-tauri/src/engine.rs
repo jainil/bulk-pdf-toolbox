@@ -1160,3 +1160,46 @@ async fn read_lines<R: AsyncRead + Unpin>(r: R, mut f: impl FnMut(String)) {
 fn json_of<T: Serialize>(v: &T) -> Value {
     serde_json::to_value(v).unwrap_or_default()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A state file written by v0.1 (copied from a real install, paths
+    /// anonymised): the new settings layout must read it and write back the
+    /// same flat shape.
+    const V1: &str = include_str!("../tests/fixtures/v1-ocr-queue.json");
+
+    #[test]
+    fn reads_and_round_trips_v1_state_file() {
+        let raw: Value = serde_json::from_str(V1).unwrap();
+        let p: Persisted = serde_json::from_str(V1).unwrap();
+        assert_eq!(p.jobs.len(), 3);
+        assert_eq!(p.settings.run.parallel_files, 4);
+        assert_eq!(p.settings.tool.jobs_per_file, 4);
+        assert_eq!(p.settings.output.suffix, "_ocr");
+        assert_eq!(p.in_flight.len(), 1);
+
+        // Settings: same flat keys and values, plus fields added since v0.1
+        // with their defaults.
+        let mut expected = raw["settings"].clone();
+        expected["invalidateSignatures"] = json!(false);
+        assert_eq!(serde_json::to_value(&p.settings).unwrap(), expected);
+
+        // Whole file: everything v0.1 wrote survives a save.
+        let back = serde_json::to_value(&p).unwrap();
+        for key in ["version", "next_id", "state", "in_flight"] {
+            assert_eq!(back[key], raw[key], "{key}");
+        }
+        for (a, b) in back["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .zip(raw["jobs"].as_array().unwrap())
+        {
+            for (k, v) in b.as_object().unwrap() {
+                assert_eq!(&a[k], v, "job field {k}");
+            }
+        }
+    }
+}

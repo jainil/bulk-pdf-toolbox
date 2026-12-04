@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "settings": {
+    "languages": [
+      "eng"
+    ],
+    "mode": "skip",
+    "outputType": "auto",
+    "optimize": 1,
+    "deskew": false,
+    "rotatePages": false,
+    "sidecar": false,
+    "outputMode": "suffix",
+    "suffix": "_ocr",
+    "outputDir": null,
+    "conflict": "rename",
+    "parallelFiles": 4,
+    "jobsPerFile": 4,
+    "maxRetries": 1,
+    "stallTimeoutMin": 15
+  },
+  "jobs": [
+    {
+      "id": 1,
+      "input": "/Users/demo/Scans/2024/invoice_001.pdf",
+      "baseDir": "/Users/demo/Scans",
+      "sizeBytes": 11208622,
+      "status": "done",
+      "stage": null,
+      "stageCurrent": 100.0,
+      "stageTotal": 100.0,
+      "pages": 100,
+      "progress": 1.0,
+      "output": "/Users/demo/Scans/2024/invoice_001_ocr.pdf",
+      "outputSize": 11176997,
+      "message": null,
+      "errorKind": null,
+      "attempts": 1,
+      "warnings": 20,
+      "startedAt": 1795446038041,
+      "finishedAt": 1795446082145,
+      "activeMs": 44234
+    },
+    {
+      "id": 2,
+      "input": "/Users/demo/Scans/2024/contract_002.pdf",
+      "baseDir": "/Users/demo/Scans",
+      "sizeBytes": 6199729,
+      "status": "done",
+      "stage": null,
+      "stageCurrent": 100.0,
+      "stageTotal": 100.0,
+      "pages": 65,
+      "progress": 1.0,
+      "output": "/Users/demo/Scans/2024/contract_002_ocr.pdf",
+      "outputSize": 5904954,
+      "message": null,
+      "errorKind": null,
+      "attempts": 1,
+      "warnings": 65,
+      "startedAt": 1795446038042,
+      "finishedAt": 1795446041140,
+      "activeMs": 3207
+    },
+    {
+      "id": 3,
+      "input": "/Users/demo/Scans/2024/report_003.pdf",
+      "baseDir": "/Users/demo/Scans",
+      "sizeBytes": 22450234,
+      "status": "running",
+      "stage": "OCR",
+      "stageCurrent": 3.0,
+      "stageTotal": 12.0,
+      "pages": 90,
+      "progress": 0.3,
+      "output": null,
+      "outputSize": null,
+      "message": null,
+      "errorKind": null,
+      "attempts": 1,
+      "warnings": 1,
+      "startedAt": 1795446038042,
+      "finishedAt": null,
+      "activeMs": 38348
+    }
+  ],
+  "next_id": 6,
+  "state": "running",
+  "in_flight": [
+    [
+      99999,
+      "/Users/demo/Scans/2024/.report_003_ocr.3.bpt-partial.pdf"
+    ]
+  ]
+}
