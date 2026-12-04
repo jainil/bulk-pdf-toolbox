@@ -1,5 +1,6 @@
-//! Locates the bundled OCR runtime (Python + ocrmypdf, Tesseract) and builds
-//! the environment the worker processes run with.
+//! Locates the bundled runtime (Python with ocrmypdf, pikepdf, pypdfium2...,
+//! plus Tesseract and pngquant) and builds the environment every tool's
+//! worker processes run with.
 //!
 //! Ghostscript is deliberately not shipped: pages are rasterized with pdfium
 //! (pypdfium2) and PDF/A is produced by pikepdf (see `Settings::ocrmypdf_options`).
@@ -22,9 +23,10 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
 #[derive(Debug, Clone)]
-pub struct OcrRuntime {
+pub struct Runtime {
     pub root: PathBuf,
     pub python: PathBuf,
+    /// The worker entry point every tool launches with its job spec.
     pub worker: PathBuf,
     pub env: Vec<(OsString, OsString)>,
 }
@@ -63,7 +65,7 @@ fn candidate_roots(app: &AppHandle) -> Vec<PathBuf> {
     v
 }
 
-pub fn locate(app: &AppHandle) -> Result<OcrRuntime, String> {
+pub fn locate(app: &AppHandle) -> Result<Runtime, String> {
     let mut tried = Vec::new();
     for base in candidate_roots(app) {
         // BPT_RUNTIME_DIR may point at the runtime dir itself or its parent.
@@ -81,16 +83,13 @@ pub fn locate(app: &AppHandle) -> Result<OcrRuntime, String> {
             .into_iter()
             .find(|d| d.join("bpt_ocr_worker.py").is_file());
             let Some(worker_dir) = worker_dir else {
-                return Err(format!(
-                    "OCR worker script not found near {}",
-                    root.display()
-                ));
+                return Err(format!("Worker script not found near {}", root.display()));
             };
-            return Ok(OcrRuntime::from_dirs(&root, &worker_dir));
+            return Ok(Runtime::from_dirs(&root, &worker_dir));
         }
     }
     Err(format!(
-        "Bundled OCR runtime not found. Run scripts/bundle-runtime-{}. Looked in: {}",
+        "Bundled runtime not found. Run scripts/bundle-runtime-{}. Looked in: {}",
         if cfg!(windows) {
             "windows.ps1"
         } else {
@@ -138,10 +137,10 @@ fn build_env(root: &Path) -> Vec<(OsString, OsString)> {
     ]
 }
 
-impl OcrRuntime {
+impl Runtime {
     pub fn from_dirs(root: &Path, worker_dir: &Path) -> Self {
         let root = dunce::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-        OcrRuntime {
+        Runtime {
             env: build_env(&root),
             python: root.join(PY_REL),
             worker: worker_dir.join("bpt_ocr_worker.py"),

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use bulk_pdf_toolbox_lib::engine::{Engine, EventSink, QueueState};
 use bulk_pdf_toolbox_lib::model::{ErrorKind, Job, JobStatus, OcrMode, Settings};
-use bulk_pdf_toolbox_lib::runtime::OcrRuntime;
+use bulk_pdf_toolbox_lib::runtime::Runtime;
 use bulk_pdf_toolbox_lib::tools::ocr::Ocr;
 use serde_json::Value;
 
@@ -38,7 +38,7 @@ fn manifest() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-fn runtime() -> Option<OcrRuntime> {
+fn runtime() -> Option<Runtime> {
     let root = manifest().join("resources/runtime");
     let py = if cfg!(windows) {
         "python/python.exe"
@@ -51,7 +51,7 @@ fn runtime() -> Option<OcrRuntime> {
         );
         return None;
     }
-    Some(OcrRuntime::from_dirs(
+    Some(Runtime::from_dirs(
         &root,
         &manifest().join("resources/worker"),
     ))
@@ -59,7 +59,7 @@ fn runtime() -> Option<OcrRuntime> {
 
 /// Generate scanned-looking PDFs with the bundled Python + Pillow.
 fn make_pdfs(
-    rt: &OcrRuntime,
+    rt: &Runtime,
     dir: &Path,
     count: usize,
     pages: usize,
@@ -99,7 +99,7 @@ for i in range(n):
         .collect()
 }
 
-fn pdf_text(rt: &OcrRuntime, pdf: &Path) -> String {
+fn pdf_text(rt: &Runtime, pdf: &Path) -> String {
     let out = rt
         .std_command(&rt.python)
         .args(["-c", "import sys; from pdfminer.high_level import extract_text; print(extract_text(sys.argv[1]))"])
@@ -114,11 +114,11 @@ struct Harness {
     events: Recorder,
     state_dir: tempfile::TempDir,
     files: tempfile::TempDir,
-    _rt: OcrRuntime,
+    _rt: Runtime,
 }
 
 impl Harness {
-    fn new(rt: OcrRuntime, settings: Settings) -> Self {
+    fn new(rt: Runtime, settings: Settings) -> Self {
         let state_dir = tempfile::tempdir().unwrap();
         let files = tempfile::tempdir().unwrap();
         let events = Recorder::default();
@@ -535,7 +535,7 @@ fn error_states_are_classified() {
 }
 
 /// Mark a PDF as signed the way ocrmypdf detects it (AcroForm /SigFlags bit 1).
-fn mark_signed(rt: &OcrRuntime, src: &Path, dst: &Path) {
+fn mark_signed(rt: &Runtime, src: &Path, dst: &Path) {
     let st = rt
         .std_command(&rt.python)
         .args(["-c", "import sys,pikepdf; p=pikepdf.open(sys.argv[1]); p.Root.AcroForm=pikepdf.Dictionary(Fields=pikepdf.Array(), SigFlags=3); p.save(sys.argv[2])"])

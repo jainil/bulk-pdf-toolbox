@@ -16,7 +16,7 @@ use tauri_plugin_opener::OpenerExt;
 use engine::{AddResult, EventSink};
 use engines::Engines;
 use model::JobStatus;
-use runtime::{OcrRuntime, RuntimeInfo};
+use runtime::{Runtime, RuntimeInfo};
 use serde_json::Value;
 use shared::Shared;
 use tools::ocr::Ocr;
@@ -24,7 +24,7 @@ use tools::ocr::Ocr;
 type Engs<'a> = State<'a, Engines>;
 
 /// The bundled runtime, located once at startup; shared by every tool.
-struct AppRuntime(Result<OcrRuntime, String>);
+struct AppRuntime(Result<Runtime, String>);
 
 struct TauriSink(tauri::AppHandle);
 

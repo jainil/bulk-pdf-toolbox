@@ -5,7 +5,7 @@ use std::sync::Arc;
 use indexmap::IndexMap;
 
 use crate::engine::{Engine, EventSink, QueueControl};
-use crate::runtime::OcrRuntime;
+use crate::runtime::Runtime;
 use crate::shared::Shared;
 use crate::tool::Tool;
 
@@ -28,7 +28,7 @@ impl Engines {
         &mut self,
         sink: impl EventSink,
         dir: std::path::PathBuf,
-        runtime: Result<OcrRuntime, String>,
+        runtime: Result<Runtime, String>,
     ) -> Arc<Engine<T>> {
         let e = Engine::<T>::with_shared(sink, dir, runtime, self.shared.clone());
         e.spawn_loops();

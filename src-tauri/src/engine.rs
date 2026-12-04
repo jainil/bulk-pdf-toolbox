@@ -28,7 +28,7 @@ use tokio::sync::Notify;
 use crate::model::{ErrorKind, Job, JobStatus, ToolSettings};
 use crate::output::{OutputPlan, PlanError};
 use crate::proc;
-use crate::runtime::OcrRuntime;
+use crate::runtime::Runtime;
 use crate::shared::Shared;
 use crate::tool::{ExitOutcome, Tool, WorkerExit};
 
@@ -183,7 +183,7 @@ pub struct Engine<T: Tool> {
     notify: Arc<Notify>,
     shared: Shared,
     sink: Box<dyn EventSink>,
-    runtime: RwLock<Result<OcrRuntime, String>>,
+    runtime: RwLock<Result<Runtime, String>>,
     state_file: PathBuf,
 }
 
@@ -204,18 +204,14 @@ fn push_capped(q: &mut VecDeque<String>, line: String, cap: usize) {
 impl<T: Tool> Engine<T> {
     /// An engine with its own (unshared) resources; tests and tools that
     /// run alone.
-    pub fn new(
-        sink: impl EventSink,
-        dir: PathBuf,
-        runtime: Result<OcrRuntime, String>,
-    ) -> Arc<Self> {
+    pub fn new(sink: impl EventSink, dir: PathBuf, runtime: Result<Runtime, String>) -> Arc<Self> {
         Self::with_shared(sink, dir, runtime, Shared::new())
     }
 
     pub fn with_shared(
         sink: impl EventSink,
         dir: PathBuf,
-        runtime: Result<OcrRuntime, String>,
+        runtime: Result<Runtime, String>,
         shared: Shared,
     ) -> Arc<Self> {
         let _ = std::fs::create_dir_all(&dir);
@@ -285,7 +281,7 @@ impl<T: Tool> Engine<T> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub fn runtime(&self) -> Result<OcrRuntime, String> {
+    pub fn runtime(&self) -> Result<Runtime, String> {
         self.runtime
             .read()
             .unwrap_or_else(|e| e.into_inner())
@@ -651,7 +647,7 @@ impl<T: Tool> Engine<T> {
 
     /// Start a worker for job `id`. Returns false if the job finished
     /// without one (missing input, output conflict...).
-    fn launch(self: &Arc<Self>, g: &mut Inner<T>, rt: &OcrRuntime, id: u64, units: u32) -> bool {
+    fn launch(self: &Arc<Self>, g: &mut Inner<T>, rt: &Runtime, id: u64, units: u32) -> bool {
         let job = g.jobs[&id].clone();
         g.changed.insert(id);
 

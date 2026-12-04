@@ -126,7 +126,7 @@ its existing `tests/queue.rs` unchanged apart from the API rename.
       `/finished`.
 - [x] **1.18** State files: `{tool}-queue.json`. OCR keeps `ocr-queue.json`, so
       existing queues survive the update.
-- [ ] **1.19** Rename `OcrRuntime` to `Runtime`. `rt.worker` becomes the generic
+- [x] **1.19** Rename `OcrRuntime` to `Runtime`. `rt.worker` becomes the generic
       worker entry point (Phase 2).
 - [ ] **1.20** Update `tests/queue.rs` to the new API. **All existing tests must
       pass on macOS and Windows CI before continuing.**
