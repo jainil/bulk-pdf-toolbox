@@ -84,7 +84,7 @@ its existing `tests/queue.rs` unchanged apart from the API rename.
       `HashMap<&'static str, Arc<dyn QueueControl>>`.
 
 ### 1C. Multi-input / multi-output jobs
-- [ ] **1.9** `Job`: add `inputs: Vec<PathBuf>` (`#[serde(default)]`, used by Merge
+- [x] **1.9** `Job`: add `inputs: Vec<PathBuf>` (`#[serde(default)]`, used by Merge
       groups; `input` stays the primary/representative file) and
       `outputs: Vec<PathBuf>` (used by Split). Keep `output`, set to the first
       output or the parts folder, so the current UI keeps working.

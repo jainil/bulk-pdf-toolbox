@@ -459,8 +459,7 @@ impl<T: Tool> Engine<T> {
                 j.attempts = 0;
                 j.message = None;
                 j.error_kind = None;
-                j.output = None;
-                j.output_size = None;
+                j.clear_results();
                 g.changed.insert(*id);
             }
         }
@@ -600,13 +599,16 @@ impl<T: Tool> Engine<T> {
             g.dirty = true;
         };
 
-        if !job.input.is_file() {
-            return finish(
-                g,
-                JobStatus::Failed,
-                Some(ErrorKind::MissingInput),
-                "Input file no longer exists".into(),
-            );
+        if let Some(gone) = job.sources().into_iter().find(|p| !p.is_file()) {
+            let msg = if job.inputs.is_empty() {
+                "Input file no longer exists".into()
+            } else {
+                format!(
+                    "Source file no longer exists: {}",
+                    gone.file_name().unwrap_or_default().to_string_lossy()
+                )
+            };
+            return finish(g, JobStatus::Failed, Some(ErrorKind::MissingInput), msg);
         }
         let taken: HashSet<PathBuf> = g
             .procs
@@ -673,8 +675,7 @@ impl<T: Tool> Engine<T> {
         j.stage = Some("Starting".into());
         j.message = None;
         j.error_kind = None;
-        j.output = None;
-        j.output_size = None;
+        j.clear_results();
         let attempt = j.attempts;
 
         let log = g.logs.entry(id).or_default();

@@ -22,7 +22,10 @@ export type ErrorKind =
 
 export interface Job {
   id: number;
+  /** For a Merge group, the first source; all sources are in `inputs`. */
   input: string;
+  /** Merge only: every source in order. Empty for one-file jobs. */
+  inputs: string[];
   baseDir: string;
   sizeBytes: number;
   status: JobStatus;
@@ -32,6 +35,8 @@ export interface Job {
   pages: number | null;
   progress: number;
   output: string | null;
+  /** Split only: every file written. */
+  outputs: string[];
   outputSize: number | null;
   message: string | null;
   errorKind: ErrorKind | null;

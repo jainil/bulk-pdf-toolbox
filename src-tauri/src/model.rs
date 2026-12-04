@@ -47,7 +47,12 @@ pub enum ErrorKind {
 #[serde(rename_all = "camelCase")]
 pub struct Job {
     pub id: u64,
+    /// The file the job is about. For a Merge group, the first source (the
+    /// representative shown in lists); all sources are in `inputs`.
     pub input: PathBuf,
+    /// Merge only: every source, in order. Empty for one-file jobs.
+    #[serde(default)]
+    pub inputs: Vec<PathBuf>,
     /// Directory the file was added relative to; used to mirror folder
     /// structure when writing into an output folder.
     pub base_dir: PathBuf,
@@ -59,7 +64,12 @@ pub struct Job {
     pub pages: Option<u32>,
     /// Overall 0..1 estimate across ocrmypdf's stages.
     pub progress: f64,
+    /// The main output: the file written, or for Split the parts folder
+    /// (or first part).
     pub output: Option<PathBuf>,
+    /// Split only: every file written. Empty for one-output jobs.
+    #[serde(default)]
+    pub outputs: Vec<PathBuf>,
     pub output_size: Option<u64>,
     pub message: Option<String>,
     pub error_kind: Option<ErrorKind>,
@@ -76,6 +86,7 @@ impl Job {
         Job {
             id,
             input,
+            inputs: Vec::new(),
             base_dir,
             size_bytes,
             status: JobStatus::Queued,
@@ -85,6 +96,7 @@ impl Job {
             pages: None,
             progress: 0.0,
             output: None,
+            outputs: Vec::new(),
             output_size: None,
             message: None,
             error_kind: None,
@@ -107,6 +119,22 @@ impl Job {
         self.started_at = None;
         self.finished_at = None;
         self.warnings = 0;
+    }
+
+    /// Forget the results of a previous run.
+    pub fn clear_results(&mut self) {
+        self.output = None;
+        self.outputs.clear();
+        self.output_size = None;
+    }
+
+    /// All source files: `inputs` for a group, else just `input`.
+    pub fn sources(&self) -> Vec<PathBuf> {
+        if self.inputs.is_empty() {
+            vec![self.input.clone()]
+        } else {
+            self.inputs.clone()
+        }
     }
 }
 

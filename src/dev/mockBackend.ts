@@ -19,7 +19,7 @@ const jobs = new Map<number, Job>();
 function mk(name: string, status: JobStatus, extra: Partial<Job> = {}): Job {
   const id = nextId++;
   return {
-    id, input: `/Users/demo/Scans/2024/${name}`, baseDir: "/Users/demo/Scans", sizeBytes: 400_000 + ((id * 7919) % 9_000_000),
+    id, input: `/Users/demo/Scans/2024/${name}`, inputs: [], outputs: [], baseDir: "/Users/demo/Scans", sizeBytes: 400_000 + ((id * 7919) % 9_000_000),
     status, stage: null, stageCurrent: 0, stageTotal: null, pages: status === "queued" ? null : 1 + (id % 14),
     progress: status === "done" ? 1 : 0, output: null, outputSize: null, message: null, errorKind: null,
     attempts: status === "queued" ? 0 : 1, warnings: 0, startedAt: null, finishedAt: null, activeMs: 0, ...extra,
