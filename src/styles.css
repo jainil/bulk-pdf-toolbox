@@ -97,6 +97,8 @@ h1, h2, h3, h4, p, dl, dd { margin: 0; }
 
 /* ---------- tool layout */
 .main { min-width: 0; height: 100%; }
+.tool-slot { height: 100%; }
+.tool-slot[hidden] { display: none; }
 .tool { display: flex; flex-direction: column; height: 100%; padding: 0 var(--gap) var(--gap) 0; position: relative; }
 .tool-header { display: flex; align-items: center; justify-content: space-between; padding: 18px 8px 12px 6px; flex: none; }
 .tool-header h1 { font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }

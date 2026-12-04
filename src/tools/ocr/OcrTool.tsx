@@ -1,10 +1,11 @@
-import { QueueTool } from "../../components/QueueTool";
+import { QueueTool, type ToolProps } from "../../components/QueueTool";
 import type { Settings } from "../../lib/types";
 import { SettingsPanel } from "./SettingsPanel";
 
-export function OcrTool() {
+export function OcrTool(props: ToolProps) {
   return (
     <QueueTool<Settings>
+      {...props}
       tool="ocr"
       title="Bulk OCR"
       subtitle="Make scanned PDFs searchable"

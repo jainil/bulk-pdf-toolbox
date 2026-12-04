@@ -36,7 +36,13 @@ export interface SettingsPanelProps<S> {
   onClose: () => void;
 }
 
-export interface QueueToolProps<S extends RunSettings> {
+/** What App passes to every tool. */
+export interface ToolProps {
+  /** The tool is the visible one (tools stay mounted when hidden). */
+  active: boolean;
+}
+
+export interface QueueToolProps<S extends RunSettings> extends ToolProps {
   tool: ToolId;
   title: string;
   subtitle: string;
@@ -60,6 +66,7 @@ export function QueueTool<S extends RunSettings>({
   accept,
   columns,
   rowActions,
+  active,
 }: QueueToolProps<S>) {
   const q = useMemo(() => toolApi<S>(tool), [tool]);
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -120,7 +127,9 @@ export function QueueTool<S extends RunSettings>({
     if (r) addPaths(Array.isArray(r) ? r : [r]);
   };
 
+  // Only the visible tool takes dropped files.
   useEffect(() => {
+    if (!active) return;
     const p = getCurrentWebview().onDragDropEvent((e) => {
       if (e.payload.type === "enter" || e.payload.type === "over") setDragging(true);
       else if (e.payload.type === "leave") setDragging(false);
@@ -130,9 +139,10 @@ export function QueueTool<S extends RunSettings>({
       }
     });
     return () => {
+      setDragging(false);
       p.then((u) => u());
     };
-  }, [addPaths]);
+  }, [addPaths, active]);
 
   // ---- derived stats
   const stats = useMemo(() => {
@@ -195,8 +205,9 @@ export function QueueTool<S extends RunSettings>({
   const selectedJobs = jobs.filter((j) => selected.has(j.id));
   const selIds = [...selected];
 
-  // Keyboard shortcuts
+  // Keyboard shortcuts (visible tool only)
   useEffect(() => {
+    if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement).tagName;
       if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
@@ -211,7 +222,7 @@ export function QueueTool<S extends RunSettings>({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [visible, selected]);
+  }, [visible, selected, active, q]);
 
   return (
     <div className="tool">
