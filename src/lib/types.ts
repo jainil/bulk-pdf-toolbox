@@ -85,6 +85,13 @@ export interface Settings extends OutputSettings, RunSettings {
   jobsPerFile: number;
 }
 
+export interface ExtractSettings extends OutputSettings, RunSettings {
+  layout: "plain" | "layout";
+  pageSeparator: "formfeed" | "marker" | "blank" | "none";
+  lineEndings: "lf" | "crlf";
+  dehyphenate: boolean;
+}
+
 export interface Meta<S = Settings> {
   state: QueueState;
   fatal: string | null;

@@ -50,6 +50,15 @@ export const SIZE_COLUMN: Column = {
   },
 };
 
+/** Input size only (the output isn't comparable, e.g. a .txt). */
+export const INPUT_SIZE_COLUMN: Column = {
+  id: "size",
+  header: "Size",
+  width: "76px",
+  num: true,
+  render: (j) => bytes(j.sizeBytes),
+};
+
 export const DEFAULT_COLUMNS = [PAGES_COLUMN, SIZE_COLUMN];
 
 function gridOf(columns: Column[]) {

@@ -215,7 +215,7 @@ architecture.
 - [x] **4.8** Add `ErrorKind::NoText`, both in Rust and in `types.ts`.
 
 **UI**
-- [ ] **4.9** Settings panel and a "Text pages" column (`12/12`, or `9/12 ⚠`).
+- [x] **4.9** Settings panel and a "Text pages" column (`12/12`, or `9/12 ⚠`).
 - [ ] **4.10** Action on NoText / partial rows: **"Send to Bulk OCR"**. It calls
       `add_paths("ocr", …)` and switches tabs. This is the first cross-tool action.
 

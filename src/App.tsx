@@ -6,17 +6,25 @@ import { RuntimeContext } from "./lib/runtime";
 import type { RuntimeInfo, ToolId } from "./lib/types";
 import type { ToolProps, ToolStatus } from "./components/QueueTool";
 import { OcrTool } from "./tools/ocr/OcrTool";
+import { ExtractTool } from "./tools/extract/ExtractTool";
 
 const TOOLS: { id: ToolId; name: string; icon: string; ready: boolean; Component?: (p: ToolProps) => React.ReactNode }[] = [
   { id: "ocr", name: "Bulk OCR", icon: "ocr", ready: true, Component: OcrTool },
   { id: "merge", name: "Merge", icon: "merge", ready: false },
   { id: "split", name: "Split", icon: "split", ready: false },
   { id: "compress", name: "Compress", icon: "compress", ready: false },
-  { id: "extract", name: "Extract text", icon: "text", ready: false },
+  { id: "extract", name: "Extract text", icon: "text", ready: false, Component: ExtractTool },
 ];
 
+// Unfinished tools are hidden in release builds; dev builds show them.
+const isReady = (t: (typeof TOOLS)[number]) => t.ready || (import.meta.env.DEV && !!t.Component);
+
 export default function App() {
-  const [tool, setTool] = useState<ToolId>("ocr");
+  // `#extract` opens a tool directly (handy for previews).
+  const [tool, setTool] = useState<ToolId>(() => {
+    const h = window.location.hash.slice(1);
+    return TOOLS.some((t) => t.id === h && isReady(t)) ? (h as ToolId) : "ocr";
+  });
   const [runtime, setRuntime] = useState<RuntimeInfo | null>(null);
   const [confirmQuit, setConfirmQuit] = useState(false);
   const [status, setStatus] = useState<Partial<Record<ToolId, ToolStatus>>>({});
@@ -56,20 +64,20 @@ export default function App() {
             <button
               key={t.id}
               className={`nav-item ${tool === t.id ? "active" : ""}`}
-              disabled={!t.ready}
+              disabled={!isReady(t)}
               onClick={() => setTool(t.id)}
-              title={t.ready ? t.name : `${t.name} — coming soon`}
+              title={isReady(t) ? t.name : `${t.name} — coming soon`}
             >
               <Icon name={t.icon} />
               <span>{t.name}</span>
-              {!t.ready && <span className="soon">Soon</span>}
-              {t.ready && <NavStatus s={status[t.id]} />}
+              {!isReady(t) && <span className="soon">Soon</span>}
+              {isReady(t) && <NavStatus s={status[t.id]} />}
             </button>
           ))}
         </nav>
         <main className="main">
           {/* Every tool stays mounted so background queues keep their state. */}
-          {TOOLS.filter((t) => t.ready && t.Component).map(({ id, Component }) => (
+          {TOOLS.filter((t) => isReady(t) && t.Component).map(({ id, Component }) => (
             <div key={id} className="tool-slot" hidden={tool !== id}>
               {Component && <Component active={tool === id} onStatus={onStatus[id]} />}
             </div>

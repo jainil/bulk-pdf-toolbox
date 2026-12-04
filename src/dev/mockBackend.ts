@@ -19,7 +19,7 @@ const DEFAULTS: Record<ToolId, Record<string, unknown>> = {
     languages: ["eng"], mode: "skip", outputType: "auto", optimize: 1, deskew: false, rotatePages: false,
     sidecar: false, invalidateSignatures: false, jobsPerFile: 3, ...out("_ocr"), ...run,
   },
-  extract: { ...out(""), ...run },
+  extract: { layout: "plain", pageSeparator: "formfeed", lineEndings: "lf", dehyphenate: false, ...out(""), ...run },
   compress: { ...out("_compressed"), ...run },
   split: { ...out(""), ...run },
   merge: { ...out(""), ...run },
@@ -57,7 +57,13 @@ function finish(tool: ToolId, j: Job) {
   j.status = "done";
   j.progress = 1;
   j.stage = null;
+  j.pages ??= 3 + (j.id % 9);
   switch (tool) {
+    case "extract":
+      j.output = j.input.replace(/\.pdf$/, ".txt");
+      j.outputSize = Math.round(j.sizeBytes * 0.02);
+      j.extra = { pageCount: j.pages, pagesWithoutText: j.id % 4 === 0 ? 2 : 0 };
+      break;
     default:
       j.output = j.input.replace(/\.pdf$/, "_ocr.pdf");
       j.outputSize = Math.round(j.sizeBytes * 0.9);
@@ -80,6 +86,13 @@ function seed() {
   add(ocr, mk("nda_signed.pdf", "skipped", { errorKind: "digitally_signed", message: "Digitally signed — turn on “Process signed PDFs” to OCR it (breaks the signature)" }));
   add(ocr, mk("scan_broken.pdf", "failed", { attempts: 2, errorKind: "invalid_input", message: "Invalid or unsupported PDF: unable to find trailer dictionary" }));
   for (let i = 0; i < 3; i++) add(ocr, mk(`board_minutes_${i + 1}.pdf`, "running", { stage: "OCR", stageTotal: 12, pages: 12 }));
+  const ex = queue("extract");
+  for (let i = 0; i < 6; i++) {
+    const j = mk(`report_${i}.pdf`, "queued");
+    if (i < 4) finish("extract", j);
+    add(ex, j);
+  }
+  add(ex, mk("scan_only.pdf", "skipped", { errorKind: "no_text", message: "No text layer — run Bulk OCR first", extra: { pageCount: 5, pagesWithoutText: 5 } }));
   for (let i = 0; i < 160; i++) add(ocr, mk(`archive/box_${Math.floor(i / 20)}/page_scan_${String(i).padStart(4, "0")}.pdf`, "queued"));
 }
 
