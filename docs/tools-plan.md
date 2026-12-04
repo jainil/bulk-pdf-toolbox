@@ -112,7 +112,7 @@ its existing `tests/queue.rs` unchanged apart from the API rename.
       engines with `capacity = available_parallelism()`. Each launch acquires
       `T::cpu_weight()` units and releases them on exit. Without this, running
       OCR + Compress together oversubscribes the CPU badly.
-- [ ] **1.14** Turn keep-awake into a single ref-counted `KeepAwake` shared by all
+- [x] **1.14** Turn keep-awake into a single ref-counted `KeepAwake` shared by all
       engines. Today it lives in `Inner` per engine and would flap when one queue
       finishes while another runs.
 - [ ] **1.15** `is_busy` / `shutdown` for quit confirmation iterate over every

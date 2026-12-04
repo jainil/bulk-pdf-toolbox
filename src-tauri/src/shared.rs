@@ -1,6 +1,7 @@
 //! Resources every tool's engine shares, so several tools can run at once
 //! (decision D1) without fighting over the machine.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, Weak};
 
 use tokio::sync::Notify;
@@ -81,16 +82,48 @@ impl Scheduler {
     }
 }
 
+/// Keeps the computer awake while any engine wants it to. Each engine
+/// holds or drops its own claim, so one queue finishing doesn't let the
+/// machine sleep while another still runs.
+#[derive(Default)]
+pub struct KeepAwake {
+    inner: Mutex<(crate::proc::KeepAwake, HashSet<usize>)>,
+}
+
+impl KeepAwake {
+    pub fn set(&self, holder: usize, on: bool) {
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let (awake, holders) = &mut *g;
+        if on {
+            holders.insert(holder);
+        } else {
+            holders.remove(&holder);
+        }
+        awake.set(!holders.is_empty());
+    }
+
+    pub fn is_on(&self) -> bool {
+        !self
+            .inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .1
+            .is_empty()
+    }
+}
+
 /// Everything the engines share. Cheap to clone.
 #[derive(Clone)]
 pub struct Shared {
     pub scheduler: Arc<Scheduler>,
+    pub keep_awake: Arc<KeepAwake>,
 }
 
 impl Shared {
     pub fn new() -> Self {
         Shared {
             scheduler: Arc::new(Scheduler::for_this_machine()),
+            keep_awake: Arc::new(KeepAwake::default()),
         }
     }
 }
@@ -119,6 +152,18 @@ mod tests {
         assert_eq!(s.try_acquire(1), None);
         s.release(8);
         assert_eq!(s.used(), 0);
+    }
+
+    #[test]
+    fn keep_awake_is_ref_counted() {
+        let k = KeepAwake::default();
+        k.set(1, true);
+        k.set(2, true);
+        k.set(1, false);
+        assert!(k.is_on(), "engine 2 still running");
+        k.set(2, false);
+        k.set(2, false);
+        assert!(!k.is_on());
     }
 
     #[tokio::test]

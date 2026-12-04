@@ -27,7 +27,7 @@ use tokio::sync::Notify;
 
 use crate::model::{ErrorKind, Job, JobStatus, ToolSettings};
 use crate::output::{OutputPlan, PlanError};
-use crate::proc::{self, KeepAwake};
+use crate::proc;
 use crate::runtime::OcrRuntime;
 use crate::shared::Shared;
 use crate::tool::{ExitOutcome, Tool, WorkerExit};
@@ -80,7 +80,6 @@ struct Inner<T: Tool> {
     meta_changed: bool,
     finished_pending: bool,
     dirty: bool,
-    keep_awake: KeepAwake,
     /// Set on app exit: never launch another worker after this.
     shutting_down: bool,
 }
@@ -235,7 +234,6 @@ impl<T: Tool> Engine<T> {
             meta_changed: true,
             finished_pending: false,
             dirty: false,
-            keep_awake: KeepAwake::default(),
             shutting_down: false,
         };
 
@@ -275,6 +273,11 @@ impl<T: Tool> Engine<T> {
             runtime: RwLock::new(runtime),
             state_file,
         })
+    }
+
+    /// This engine's key in shared ref-counts.
+    fn holder(&self) -> usize {
+        self as *const Self as usize
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner<T>> {
@@ -464,7 +467,7 @@ impl<T: Tool> Engine<T> {
                 g.changed.insert(id);
             }
         }
-        g.keep_awake.set(false);
+        self.shared.keep_awake.set(self.holder(), false);
         g.meta_changed = true;
         g.dirty = true;
     }
@@ -477,7 +480,7 @@ impl<T: Tool> Engine<T> {
             p.kill = Some(KillReason::Requeue);
             proc::kill_tree(p.pid);
         }
-        g.keep_awake.set(false);
+        self.shared.keep_awake.set(self.holder(), false);
         g.meta_changed = true;
         g.dirty = true;
     }
@@ -588,7 +591,7 @@ impl<T: Tool> Engine<T> {
                 j.attempts = j.attempts.saturating_sub(1);
             }
         }
-        g.keep_awake.set(false);
+        self.shared.keep_awake.set(self.holder(), false);
         let data = persist_json(&g);
         drop(g);
         self.write_state(data);
@@ -642,7 +645,7 @@ impl<T: Tool> Engine<T> {
             g.dirty = true;
         }
         let awake = g.state == QueueState::Running && !g.procs.is_empty();
-        g.keep_awake.set(awake);
+        self.shared.keep_awake.set(self.holder(), awake);
     }
 
     /// Start a worker for job `id`. Returns false if the job finished
