@@ -196,17 +196,17 @@ architecture.
 - [x] **4.1** Open the PDF with pypdfium2. Per page:
       `page.get_textpage().get_text_range()`. Emit progress per page
       (stage "Extract", unit page).
-- [ ] **4.2** Option `layout`: `"plain"` (pdfium, default) or `"layout"`
+- [x] **4.2** Option `layout`: `"plain"` (pdfium, default) or `"layout"`
       (pdfminer `LAParams`, which keeps columns and tables better but is slower).
-- [ ] **4.3** Option `pageSeparator`: form feed (`\f`, the default, the same as
+- [x] **4.3** Option `pageSeparator`: form feed (`\f`, the default, the same as
       pdftotext) · `--- Page N ---` · blank line · none.
-- [ ] **4.4** Normalize to UTF-8 and `\n` line endings, with optional CRLF on
+- [x] **4.4** Normalize to UTF-8 and `\n` line endings, with optional CRLF on
       Windows. Strip NULs and control characters, and repair hyphenation at line
       ends when an option is on.
-- [ ] **4.5** Count the pages with no text, threshold < 5 chars, and report it in
+- [x] **4.5** Count the pages with no text, threshold < 5 chars, and report it in
       `extra.pagesWithoutText`. If **all** pages lack text, write nothing and exit
       6 → Skipped `NoText`: "No text layer — run Bulk OCR first".
-- [ ] **4.6** An owner-password-only PDF opens fine with pdfium (empty user
+- [x] **4.6** An owner-password-only PDF opens fine with pdfium (empty user
       password). A user password → 8.
 
 **Rust (`tools/extract.rs`)**
