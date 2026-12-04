@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, toolApi } from "../lib/api";
+import { toolApi } from "../lib/api";
+import { useRuntime } from "../lib/runtime";
 import { useEngine, type FinishedEvent } from "../lib/store";
 import type { Job, JobStatus, RunSettings, RuntimeInfo, ToolId } from "../lib/types";
 import { duration, plural } from "../lib/format";
@@ -81,20 +81,15 @@ export function QueueTool<S extends RunSettings>({
 
   const { meta, setMeta, list, version, resync } = useEngine<S>(tool, onFinished);
   const jobs = list();
-  const [runtime, setRuntime] = useState<RuntimeInfo | null>(null);
+  const runtime = useRuntime();
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [logJob, setLogJob] = useState<number | null>(null);
   const [showSettings, setShowSettings] = useState(true);
-  const [confirmQuit, setConfirmQuit] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [adding, setAdding] = useState(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    api.runtimeInfo().then(setRuntime);
-  }, []);
 
   // ---- adding files
   const addPaths = useCallback(
@@ -138,13 +133,6 @@ export function QueueTool<S extends RunSettings>({
       p.then((u) => u());
     };
   }, [addPaths]);
-
-  useEffect(() => {
-    const p = listen("app://confirm-quit", () => setConfirmQuit(true));
-    return () => {
-      p.then((u) => u());
-    };
-  }, []);
 
   // ---- derived stats
   const stats = useMemo(() => {
@@ -443,25 +431,6 @@ export function QueueTool<S extends RunSettings>({
       </div>
 
       {logJob != null && <LogModal q={q} job={jobs.find((j) => j.id === logJob) as Job | undefined} onClose={() => setLogJob(null)} />}
-
-      {confirmQuit && (
-        <div className="modal-backdrop">
-          <div className="modal small">
-            <h3>Files are still being processed</h3>
-            <p>
-              Files in progress will be restarted next time you open the app. Queued files are kept.
-            </p>
-            <div className="modal-actions">
-              <button className="btn" onClick={() => setConfirmQuit(false)}>
-                Keep working
-              </button>
-              <button className="btn danger-solid" onClick={() => api.quit()}>
-                Quit anyway
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       <div className="toasts">
         {toasts.map((t) => (

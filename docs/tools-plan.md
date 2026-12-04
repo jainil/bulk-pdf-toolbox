@@ -172,7 +172,7 @@ its existing `tests/queue.rs` unchanged apart from the API rename.
 - [x] **3.4** Split `SettingsPanel.tsx` into reusable `<OutputSection>` and
       `<RunSection>`, plus a tool-specific section. `OutputSection` takes the
       allowed modes and the default suffix and extension.
-- [ ] **3.5** Lift quit confirmation (`app://confirm-quit`) and the runtime check
+- [x] **3.5** Lift quit confirmation (`app://confirm-quit`) and the runtime check
       to `App.tsx`. Both are global, not per tool.
 - [ ] **3.6** Keep every tool mounted and hide the inactive ones, or resync on
       mount. Drag-and-drop goes only to the visible tool.
