@@ -34,6 +34,8 @@ pub enum ErrorKind {
     InvalidInput,
     MissingInput,
     AlreadyHasText,
+    /// Extract text: no page has a text layer (needs OCR first).
+    NoText,
     /// Digitally signed; skipped unless the user allows invalidating it.
     DigitallySigned,
     OutputExists,

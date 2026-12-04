@@ -212,7 +212,7 @@ architecture.
 **Rust (`tools/extract.rs`)**
 - [ ] **4.7** Settings: `layout`, `pageSeparator`, `lineEndings`, `dehyphenate`,
       plus output (default suffix `""`, extension `.txt`, no Replace mode).
-- [ ] **4.8** Add `ErrorKind::NoText`, both in Rust and in `types.ts`.
+- [x] **4.8** Add `ErrorKind::NoText`, both in Rust and in `types.ts`.
 
 **UI**
 - [ ] **4.9** Settings panel and a "Text pages" column (`12/12`, or `9/12 ⚠`).
