@@ -1,4 +1,4 @@
-import { memo, useRef } from "react";
+import { memo, useRef, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { Job, QueueState } from "../lib/types";
 import { api, type ToolApi } from "../lib/api";
@@ -6,6 +6,57 @@ import { FILE_MANAGER, bytes, dirName, duration, fileName, tildify } from "../li
 import { Icon } from "./Icon";
 
 const ROW = 62;
+
+/** A tool-specific column between the file name and the status. */
+export interface Column {
+  id: string;
+  header: string;
+  /** CSS grid track, e.g. "52px" or "minmax(90px, 0.6fr)". */
+  width: string;
+  num?: boolean;
+  render: (j: Job) => ReactNode;
+}
+
+export const PAGES_COLUMN: Column = {
+  id: "pages",
+  header: "Pages",
+  width: "52px",
+  num: true,
+  render: (j) => j.pages ?? "—",
+};
+
+/** Input size, plus the output's change in size once done. */
+export const SIZE_COLUMN: Column = {
+  id: "size",
+  header: "Size",
+  width: "76px",
+  num: true,
+  render: (j) => {
+    const delta =
+      j.status === "done" && j.outputSize != null && j.sizeBytes > 0
+        ? Math.round(((j.outputSize - j.sizeBytes) / j.sizeBytes) * 100)
+        : null;
+    return (
+      <>
+        {bytes(j.sizeBytes)}
+        {delta != null && (
+          <div className={`delta ${delta <= 0 ? "smaller" : "larger"}`}>
+            {delta > 0 ? "+" : ""}
+            {delta}%
+          </div>
+        )}
+      </>
+    );
+  },
+};
+
+export const DEFAULT_COLUMNS = [PAGES_COLUMN, SIZE_COLUMN];
+
+function gridOf(columns: Column[]) {
+  return {
+    gridTemplateColumns: `20px minmax(150px, 1.4fr) ${columns.map((c) => c.width).join(" ")} minmax(190px, 1.3fr) 128px`,
+  };
+}
 
 interface Props {
   jobs: Job[];
@@ -15,9 +66,23 @@ interface Props {
   onError: (msg: string) => void;
   queueState: QueueState;
   q: ToolApi;
+  columns?: Column[];
+  /** Extra per-row buttons (e.g. "Send to Bulk OCR"). */
+  rowActions?: (j: Job) => ReactNode;
 }
 
-export function JobTable({ jobs, selected, setSelected, onShowLog, onError, queueState, q }: Props) {
+export function JobTable({
+  jobs,
+  selected,
+  setSelected,
+  onShowLog,
+  onError,
+  queueState,
+  q,
+  columns = DEFAULT_COLUMNS,
+  rowActions,
+}: Props) {
+  const grid = gridOf(columns);
   const parent = useRef<HTMLDivElement>(null);
   const anchor = useRef<number | null>(null);
   const v = useVirtualizer({
@@ -62,7 +127,7 @@ export function JobTable({ jobs, selected, setSelected, onShowLog, onError, queu
 
   return (
     <div className="table">
-      <div className="thead">
+      <div className="thead" style={grid}>
         <Checkbox
           state={jobs.length ? allState : "off"}
           disabled={!jobs.length}
@@ -70,8 +135,11 @@ export function JobTable({ jobs, selected, setSelected, onShowLog, onError, queu
           onToggle={toggleAll}
         />
         <div>File</div>
-        <div className="num">Pages</div>
-        <div className="num">Size</div>
+        {columns.map((c) => (
+          <div key={c.id} className={c.num ? "num" : undefined}>
+            {c.header}
+          </div>
+        ))}
         <div>Status</div>
         <div />
       </div>
@@ -88,7 +156,17 @@ export function JobTable({ jobs, selected, setSelected, onShowLog, onError, queu
                 onClick={(e) => onRowClick(e, item.index)}
                 onDoubleClick={() => j.output && safe(api.openPath(j.output))}
               >
-                <Row job={j} selected={selected.has(j.id)} onShowLog={onShowLog} safe={safe} queueState={queueState} q={q} />
+                <Row
+                  job={j}
+                  selected={selected.has(j.id)}
+                  onShowLog={onShowLog}
+                  safe={safe}
+                  queueState={queueState}
+                  q={q}
+                  columns={columns}
+                  grid={grid}
+                  rowActions={rowActions}
+                />
               </div>
             );
           })}
@@ -149,8 +227,8 @@ const STATUS_ICON: Record<Job["status"], string> = {
 
 function stageText(j: Job): string {
   if (!j.stage) return "Starting…";
-  if (j.stageTotal && j.stageTotal > 1 && (j.stage === "OCR" || j.stage === "Scanning contents")) {
-    return `${j.stage} · page ${Math.min(Math.floor(j.stageCurrent) + (j.stageCurrent < j.stageTotal ? 1 : 0), j.stageTotal)}/${j.stageTotal}`;
+  if (j.stageTotal && j.stageTotal > 1) {
+    return `${j.stage} · ${Math.min(Math.floor(j.stageCurrent) + (j.stageCurrent < j.stageTotal ? 1 : 0), j.stageTotal)}/${j.stageTotal}`;
   }
   return j.stage;
 }
@@ -162,8 +240,14 @@ const Row = memo(function Row({
   safe,
   queueState,
   q,
+  columns,
+  grid,
+  rowActions,
 }: {
   q: ToolApi;
+  columns: Column[];
+  grid: React.CSSProperties;
+  rowActions?: (j: Job) => ReactNode;
   job: Job;
   selected: boolean;
   onShowLog: (id: number) => void;
@@ -172,13 +256,9 @@ const Row = memo(function Row({
 }) {
   const active = j.status === "running" || j.status === "paused";
   const stop = (e: React.MouseEvent) => e.stopPropagation();
-  const delta =
-    j.status === "done" && j.outputSize != null && j.sizeBytes > 0
-      ? Math.round(((j.outputSize - j.sizeBytes) / j.sizeBytes) * 100)
-      : null;
 
   return (
-    <div className={`row ${selected ? "selected" : ""} status-${j.status}`}>
+    <div className={`row ${selected ? "selected" : ""} status-${j.status}`} style={grid}>
       {/* The click bubbles to the row wrapper, which does the toggling. */}
       <Checkbox state={selected ? "on" : "off"} label={`Select ${fileName(j.input)}`} />
       <div className="cell file">
@@ -190,16 +270,11 @@ const Row = memo(function Row({
           {"\u200E" + (j.status === "done" && j.output ? `→ ${tildify(j.output)}` : tildify(dirName(j.input))) + "\u200E"}
         </div>
       </div>
-      <div className="cell num">{j.pages ?? "—"}</div>
-      <div className="cell num">
-        {bytes(j.sizeBytes)}
-        {delta != null && (
-          <div className={`delta ${delta <= 0 ? "smaller" : "larger"}`}>
-            {delta > 0 ? "+" : ""}
-            {delta}%
-          </div>
-        )}
-      </div>
+      {columns.map((c) => (
+        <div key={c.id} className={`cell${c.num ? " num" : ""}`}>
+          {c.render(j)}
+        </div>
+      ))}
       <div className="cell status">
         <div className="status-line">
           <span className={`status-chip ${j.status}`}>
@@ -231,6 +306,7 @@ const Row = memo(function Row({
         )}
       </div>
       <div className="cell actions" onClick={stop}>
+        {rowActions?.(j)}
         {j.status === "done" && j.output && (
           <>
             <button className="icon-btn" title="Open" onClick={() => safe(api.openPath(j.output!))}>

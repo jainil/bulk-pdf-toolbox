@@ -7,7 +7,7 @@ import { useEngine, type FinishedEvent } from "../lib/store";
 import type { Job, JobStatus, RunSettings, RuntimeInfo, ToolId } from "../lib/types";
 import { duration, plural } from "../lib/format";
 import { Icon } from "./Icon";
-import { JobTable } from "./JobTable";
+import { JobTable, type Column } from "./JobTable";
 import { LogModal } from "./LogModal";
 
 type Filter = "all" | "queued" | "active" | "done" | "failed" | "skipped";
@@ -45,6 +45,9 @@ export interface QueueToolProps<S extends RunSettings> {
   emptyState: { title: string; text: string };
   /** File dialog filter, and the noun used in messages ("PDF"). */
   accept: { name: string; extensions: string[] };
+  /** Columns between name and status (default: pages, size). */
+  columns?: Column[];
+  rowActions?: (j: Job) => ReactNode;
 }
 
 export function QueueTool<S extends RunSettings>({
@@ -55,6 +58,8 @@ export function QueueTool<S extends RunSettings>({
   SettingsPanel,
   emptyState,
   accept,
+  columns,
+  rowActions,
 }: QueueToolProps<S>) {
   const q = useMemo(() => toolApi<S>(tool), [tool]);
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -413,6 +418,8 @@ export function QueueTool<S extends RunSettings>({
                   onError={(e) => toast(e, "error")}
                   q={q}
                   queueState={state}
+                  columns={columns}
+                  rowActions={rowActions}
                 />
                 {dragging && <div className="drop-overlay">Drop to add {accept.name}s</div>}
               </>

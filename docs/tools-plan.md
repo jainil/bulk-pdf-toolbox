@@ -167,7 +167,7 @@ its existing `tests/queue.rs` unchanged apart from the API rename.
       (Add files / folder / Start / Pause / Stop), filters, search, selection,
       drag-and-drop, toasts and log modal. Props: `tool`, `title`,
       `SettingsPanel`, `columns`, `emptyState`, `accept`.
-- [ ] **3.3** `JobTable` takes a column config. Common columns: name, status,
+- [x] **3.3** `JobTable` takes a column config. Common columns: name, status,
       progress, size. Tool columns read `job.extra`.
 - [ ] **3.4** Split `SettingsPanel.tsx` into reusable `<OutputSection>` and
       `<RunSection>`, plus a tool-specific section. `OutputSection` takes the
