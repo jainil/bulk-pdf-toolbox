@@ -169,7 +169,7 @@ its existing `tests/queue.rs` unchanged apart from the API rename.
       `SettingsPanel`, `columns`, `emptyState`, `accept`.
 - [x] **3.3** `JobTable` takes a column config. Common columns: name, status,
       progress, size. Tool columns read `job.extra`.
-- [ ] **3.4** Split `SettingsPanel.tsx` into reusable `<OutputSection>` and
+- [x] **3.4** Split `SettingsPanel.tsx` into reusable `<OutputSection>` and
       `<RunSection>`, plus a tool-specific section. `OutputSection` takes the
       allowed modes and the default suffix and extension.
 - [ ] **3.5** Lift quit confirmation (`app://confirm-quit`) and the runtime check
