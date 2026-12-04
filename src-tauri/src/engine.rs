@@ -89,11 +89,44 @@ struct Persisted<S> {
     jobs: Vec<Job>,
     next_id: u64,
     state: QueueState,
-    /// Workers alive at save time (pgid, partial output). If the app dies
-    /// while they are SIGSTOPped their own watchdog can't run, so the next
-    /// launch reaps them.
+    /// Workers alive at save time and their partial outputs. If the app
+    /// dies while they are SIGSTOPped their own watchdog can't run, so the
+    /// next launch reaps them and deletes what they were writing.
     #[serde(default)]
-    in_flight: Vec<(u32, PathBuf)>,
+    in_flight: Vec<InFlight>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+enum InFlight {
+    /// Partial files and/or partial folders (a Split's parts).
+    V2 { pid: u32, partials: Vec<PathBuf> },
+    /// v0.1: `[pgid, partial pdf]`; an OCR `.txt` sidecar may sit next to it.
+    V1(u32, PathBuf),
+}
+
+impl InFlight {
+    fn clean_up(&self) {
+        let remove = |p: &Path| {
+            let r = if p.is_dir() {
+                std::fs::remove_dir_all(p)
+            } else {
+                std::fs::remove_file(p)
+            };
+            let _ = r;
+        };
+        match self {
+            InFlight::V2 { pid, partials } => {
+                proc::reap_stale_worker(*pid);
+                partials.iter().for_each(|p| remove(p));
+            }
+            InFlight::V1(pid, partial) => {
+                proc::reap_stale_worker(*pid);
+                remove(partial);
+                remove(&partial.with_extension("txt"));
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -195,10 +228,8 @@ impl<T: Tool> Engine<T> {
             .ok()
             .and_then(|b| serde_json::from_slice::<Persisted<Value>>(&b).ok())
         {
-            for (pgid, partial) in &p.in_flight {
-                proc::reap_stale_worker(*pgid);
-                let _ = std::fs::remove_file(partial);
-                let _ = std::fs::remove_file(partial.with_extension("txt"));
+            for f in &p.in_flight {
+                f.clean_up();
             }
             inner.settings = load_settings::<T>(p.settings);
             inner.next_id = p.next_id.max(1);
@@ -1132,7 +1163,10 @@ fn persist_json<T: Tool>(g: &Inner<T>) -> Vec<u8> {
         in_flight: g
             .procs
             .values()
-            .map(|p| (p.pid, p.plan.partial_path().to_path_buf()))
+            .map(|p| InFlight::V2 {
+                pid: p.pid,
+                partials: p.plan.partials(),
+            })
             .collect(),
     };
     serde_json::to_vec(&p).unwrap_or_default()
@@ -1249,5 +1283,35 @@ mod tests {
         );
         assert_eq!(e.start(), Err("none".into()));
         assert!(!e.is_busy());
+    }
+
+    #[test]
+    fn crash_leftovers_are_deleted_on_next_launch() {
+        struct Null;
+        impl EventSink for Null {
+            fn emit(&self, _: &str, _: Value) {}
+        }
+        let state = tempfile::tempdir().unwrap();
+        let files = tempfile::tempdir().unwrap();
+        let f = files.path();
+        let v1 = f.join(".a_ocr.1.bpt-partial.pdf");
+        let dir = f.join(".doc.2.bpt-partial");
+        std::fs::write(&v1, b"x").unwrap();
+        std::fs::write(v1.with_extension("txt"), b"x").unwrap();
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("doc_1.pdf"), b"x").unwrap();
+        // pid 0 never names one of our workers, so nothing is killed.
+        let saved = json!({
+            "version": 1, "settings": {}, "jobs": [], "next_id": 3, "state": "idle",
+            "in_flight": [[0, v1], { "pid": 0, "partials": [dir] }],
+        });
+        std::fs::write(state.path().join("ocr-queue.json"), saved.to_string()).unwrap();
+        let _e = Engine::<crate::tools::ocr::Ocr>::new(
+            Null,
+            state.path().to_path_buf(),
+            Err("x".into()),
+        );
+        assert!(!v1.exists() && !v1.with_extension("txt").exists());
+        assert!(!dir.exists());
     }
 }

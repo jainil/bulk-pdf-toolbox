@@ -93,6 +93,10 @@ pub fn kill_tree(pid: u32) {
 /// Only needed on Unix: on Windows the kill-on-close job already took the
 /// whole tree down when the previous app process died.
 pub fn reap_stale_worker(pgid: u32) {
+    // 0 is "no pid recorded"; as a group id it would mean our own group.
+    if pgid == 0 {
+        return;
+    }
     #[cfg(unix)]
     {
         let Ok(out) = std::process::Command::new("ps")

@@ -104,7 +104,7 @@ its existing `tests/queue.rs` unchanged apart from the API rename.
     matching names. *Overwrite* replaces them.
   - Unit tests in `output.rs` for each case, plus crash leftovers:
     `is_partial_file` must match the partial dir as well.
-- [ ] **1.12** `in_flight` persistence records the partial dir, so a crash cleans
+- [x] **1.12** `in_flight` persistence records the partial dir, so a crash cleans
       it up on the next launch.
 
 ### 1D. Shared resources across engines
