@@ -73,6 +73,9 @@ print("OCR text found:", " ".join(text.split()))
 '@
   Set-Content -Encoding UTF8 "$Work\check.py" $check
   Run $Py "$Work\check.py" "$Work\out.pdf"
+  Write-Host '-- worker ops'
+  $Root = Split-Path -Parent $PSScriptRoot
+  Run $Py "$Root\scripts\verify-ops.py" "$Root\src-tauri\resources\worker" $Work "$Work\out.pdf"
   Write-Host 'Runtime OK'
   $global:LASTEXITCODE = 0
 } finally {

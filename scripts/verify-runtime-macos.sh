@@ -49,4 +49,6 @@ text = extract_text(sys.argv[1])
 assert "quick brown fox" in text.lower(), f"OCR text missing: {text!r}"
 print("OCR text found:", " ".join(text.split()))
 PY
+echo "-- worker ops"
+run "$RT/python/bin/python3" "$ROOT/scripts/verify-ops.py" "$ROOT/src-tauri/resources/worker" "$WORK" "$WORK/out.pdf"
 echo "Runtime OK"

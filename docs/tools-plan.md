@@ -152,7 +152,7 @@ its existing `tests/queue.rs` unchanged apart from the API rename.
   pointing at the Python constants, and add a test that parses both files to
   catch drift.
 - [x] **2.3** Import lazily per op, so Extract doesn't pay ocrmypdf's import cost.
-- [ ] **2.4** Extend `verify-runtime-macos.sh` / `verify-runtime-windows.ps1` to
+- [x] **2.4** Extend `verify-runtime-macos.sh` / `verify-runtime-windows.ps1` to
       run each op once on a fixture inside the sandbox, which proves that pikepdf
       and pypdfium2 load without Homebrew or the system PATH. Check that the
       pruning in `bundle-runtime-*.sh` doesn't delete anything they need.
