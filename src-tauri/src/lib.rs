@@ -9,19 +9,22 @@ pub mod tool;
 pub mod tools;
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 use tauri_plugin_opener::OpenerExt;
 
-use engine::{AddResult, Engine, EventSink, Snapshot};
+use engine::{AddResult, EventSink};
 use engines::Engines;
-use model::{JobStatus, Settings};
-use runtime::RuntimeInfo;
+use model::JobStatus;
+use runtime::{OcrRuntime, RuntimeInfo};
+use serde_json::Value;
 use shared::Shared;
 use tools::ocr::Ocr;
 
-type Eng<'a> = State<'a, Arc<Engine<Ocr>>>;
+type Engs<'a> = State<'a, Engines>;
+
+/// The bundled runtime, located once at startup; shared by every tool.
+struct AppRuntime(Result<OcrRuntime, String>);
 
 struct TauriSink(tauri::AppHandle);
 
@@ -36,22 +39,28 @@ impl EventSink for TauriSink {
     }
 }
 
+// Every queue command names the tool whose engine it is for.
+
 #[tauri::command]
-fn get_snapshot(engine: Eng) -> Snapshot<Settings> {
-    engine.snapshot()
+fn get_snapshot(engines: Engs, tool: String) -> Result<Value, String> {
+    Ok(engines.get(&tool)?.snapshot())
 }
 
 #[tauri::command]
-async fn runtime_info(engine: Eng<'_>) -> Result<RuntimeInfo, ()> {
-    Ok(match engine.runtime() {
+async fn runtime_info(rt: State<'_, AppRuntime>) -> Result<RuntimeInfo, ()> {
+    Ok(match &rt.0 {
         Ok(rt) => rt.info().await,
-        Err(e) => runtime::missing_info(e),
+        Err(e) => runtime::missing_info(e.clone()),
     })
 }
 
 #[tauri::command]
-async fn add_paths(engine: Eng<'_>, paths: Vec<String>) -> Result<AddResult, String> {
-    let engine = engine.inner().clone();
+async fn add_paths(
+    engines: Engs<'_>,
+    tool: String,
+    paths: Vec<String>,
+) -> Result<AddResult, String> {
+    let engine = engines.get(&tool)?.clone();
     let paths = paths.into_iter().map(PathBuf::from).collect();
     tauri::async_runtime::spawn_blocking(move || engine.add_paths(paths))
         .await
@@ -59,58 +68,66 @@ async fn add_paths(engine: Eng<'_>, paths: Vec<String>) -> Result<AddResult, Str
 }
 
 #[tauri::command]
-fn set_settings(engine: Eng, settings: Settings) {
-    engine.set_settings(settings);
+fn set_settings(engines: Engs, tool: String, settings: Value) -> Result<(), String> {
+    engines.get(&tool)?.set_settings_json(settings)
 }
 
 #[tauri::command]
-fn start(engine: Eng) -> Result<(), String> {
-    engine.start()
+fn start(engines: Engs, tool: String) -> Result<(), String> {
+    engines.get(&tool)?.start()
 }
 
 #[tauri::command]
-fn pause(engine: Eng) {
-    engine.pause();
+fn pause(engines: Engs, tool: String) -> Result<(), String> {
+    engines.get(&tool)?.pause();
+    Ok(())
 }
 
 #[tauri::command]
-fn stop(engine: Eng) {
-    engine.stop();
+fn stop(engines: Engs, tool: String) -> Result<(), String> {
+    engines.get(&tool)?.stop();
+    Ok(())
 }
 
 #[tauri::command]
-fn cancel_jobs(engine: Eng, ids: Vec<u64>) {
-    engine.cancel(&ids);
+fn cancel_jobs(engines: Engs, tool: String, ids: Vec<u64>) -> Result<(), String> {
+    engines.get(&tool)?.cancel(&ids);
+    Ok(())
 }
 
 #[tauri::command]
-fn retry_jobs(engine: Eng, ids: Vec<u64>) {
-    engine.retry(&ids);
+fn retry_jobs(engines: Engs, tool: String, ids: Vec<u64>) -> Result<(), String> {
+    engines.get(&tool)?.retry(&ids);
+    Ok(())
 }
 
 #[tauri::command]
-fn retry_failed(engine: Eng) {
-    engine.retry_failed();
+fn retry_failed(engines: Engs, tool: String) -> Result<(), String> {
+    engines.get(&tool)?.retry_failed();
+    Ok(())
 }
 
 #[tauri::command]
-fn remove_jobs(engine: Eng, ids: Vec<u64>) {
-    engine.remove(&ids);
+fn remove_jobs(engines: Engs, tool: String, ids: Vec<u64>) -> Result<(), String> {
+    engines.get(&tool)?.remove(&ids);
+    Ok(())
 }
 
 #[tauri::command]
-fn prioritize_jobs(engine: Eng, ids: Vec<u64>) {
-    engine.prioritize(&ids);
+fn prioritize_jobs(engines: Engs, tool: String, ids: Vec<u64>) -> Result<(), String> {
+    engines.get(&tool)?.prioritize(&ids);
+    Ok(())
 }
 
 #[tauri::command]
-fn clear_jobs(engine: Eng, statuses: Vec<JobStatus>) {
-    engine.remove_with_status(&statuses);
+fn clear_jobs(engines: Engs, tool: String, statuses: Vec<JobStatus>) -> Result<(), String> {
+    engines.get(&tool)?.clear(&statuses);
+    Ok(())
 }
 
 #[tauri::command]
-fn job_log(engine: Eng, id: u64) -> Vec<String> {
-    engine.job_log(id)
+fn job_log(engines: Engs, tool: String, id: u64) -> Result<Vec<String>, String> {
+    Ok(engines.get(&tool)?.job_log(id))
 }
 
 #[tauri::command]
@@ -145,9 +162,9 @@ pub fn run() {
                 .app_data_dir()
                 .unwrap_or_else(|_| std::env::temp_dir().join("bulk-pdf-toolbox"));
             let mut engines = Engines::new(Shared::new());
-            let ocr = engines.add::<Ocr>(TauriSink(app.handle().clone()), dir, rt);
-            app.manage(ocr);
+            engines.add::<Ocr>(TauriSink(app.handle().clone()), dir, rt.clone());
             app.manage(engines);
+            app.manage(AppRuntime(rt));
             Ok(())
         })
         .on_window_event(|window, event| {
