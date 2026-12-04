@@ -253,9 +253,9 @@ fn base_settings() -> Settings {
 fn settings(f: impl FnOnce(&mut Settings)) -> Settings {
     let mut s = Settings::default();
     s.run.parallel_files = 3;
-    s.jobs_per_file = 1;
-    s.output_type = "pdf".into();
-    s.optimize = 0;
+    s.tool.jobs_per_file = 1;
+    s.tool.output_type = "pdf".into();
+    s.tool.optimize = 0;
     f(&mut s);
     s
 }
@@ -441,7 +441,7 @@ fn error_states_are_classified() {
     let h = Harness::new(
         rt.clone(),
         settings(|s| {
-            s.mode = OcrMode::Default;
+            s.tool.mode = OcrMode::Default;
             s.run.max_retries = 1;
         }),
     );
@@ -551,7 +551,7 @@ fn signed_pdfs_skip_unless_allowed() {
     for allow in [false, true] {
         let h = Harness::new(
             rt.clone(),
-            settings(|s| s.invalidate_signatures = allow),
+            settings(|s| s.tool.invalidate_signatures = allow),
         );
         let d = h.files.path();
         let plain = make_pdfs(&rt, d, 1, 1, 150, "plain").remove(0);
@@ -583,7 +583,7 @@ fn missing_language_pauses_queue_with_fatal_error() {
     let Some(rt) = runtime() else { return };
     let h = Harness::new(
         rt.clone(),
-        settings(|s| s.languages = vec!["klingon".into()]),
+        settings(|s| s.tool.languages = vec!["klingon".into()]),
     );
     make_pdfs(&rt, h.files.path(), 3, 1, 100, "lang");
     h.engine.add_paths(vec![h.files.path().to_path_buf()]);

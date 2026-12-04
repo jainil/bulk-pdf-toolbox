@@ -49,7 +49,7 @@ its existing `tests/queue.rs` unchanged apart from the API rename.
 ### 1A. Split settings into common + tool-specific
 - [x] **1.1** In `model.rs`, extract `OutputSettings { output_mode, suffix, output_dir, conflict }`
       and `RunSettings { parallel_files, max_retries, stall_timeout_min }`.
-- [ ] **1.2** Rename the OCR-only fields to `OcrSettings` (languages, mode,
+- [x] **1.2** Rename the OCR-only fields to `OcrSettings` (languages, mode,
       output_type, optimize, deskew, rotate_pages, sidecar, invalidate_signatures,
       jobs_per_file).
 - [ ] **1.3** Use `#[serde(flatten)]` so the persisted OCR JSON keeps **exactly**

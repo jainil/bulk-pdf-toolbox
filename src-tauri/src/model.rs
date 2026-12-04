@@ -196,10 +196,10 @@ pub fn default_parallel() -> (u32, u32) {
     (parallel, (cpus / parallel).max(1))
 }
 
+/// OCR-only options.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-pub struct Settings {
-    // --- OCR
+pub struct OcrSettings {
     pub languages: Vec<String>,
     pub mode: OcrMode,
     /// auto | pdfa | pdf
@@ -211,16 +211,11 @@ pub struct Settings {
     /// OCR digitally signed PDFs anyway, invalidating their signatures.
     pub invalidate_signatures: bool,
     pub jobs_per_file: u32,
-    // Flattened so the persisted JSON keeps its original flat shape.
-    #[serde(flatten)]
-    pub output: OutputSettings,
-    #[serde(flatten)]
-    pub run: RunSettings,
 }
 
-impl Default for Settings {
+impl Default for OcrSettings {
     fn default() -> Self {
-        Settings {
+        OcrSettings {
             languages: vec!["eng".into()],
             mode: OcrMode::Skip,
             output_type: "auto".into(),
@@ -230,24 +225,39 @@ impl Default for Settings {
             sidecar: false,
             invalidate_signatures: false,
             jobs_per_file: default_parallel().1,
-            output: OutputSettings::default(),
-            run: RunSettings::default(),
         }
     }
 }
 
-impl Settings {
+/// All settings of one tool: its own options plus the shared output and run
+/// parts. Every part is flattened, so the persisted JSON is one flat object
+/// (exactly the shape v0.1 wrote for OCR).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ToolSettings<T> {
+    #[serde(flatten)]
+    pub tool: T,
+    #[serde(flatten)]
+    pub output: OutputSettings,
+    #[serde(flatten)]
+    pub run: RunSettings,
+}
+
+/// The OCR tool's settings.
+pub type Settings = ToolSettings<OcrSettings>;
+
+impl ToolSettings<OcrSettings> {
     pub fn sanitized(mut self) -> Self {
         self.run.parallel_files = self.run.parallel_files.clamp(1, 64);
-        self.jobs_per_file = self.jobs_per_file.clamp(1, 64);
-        self.optimize = self.optimize.min(3);
+        self.tool.jobs_per_file = self.tool.jobs_per_file.clamp(1, 64);
+        self.tool.optimize = self.tool.optimize.min(3);
         self.run.max_retries = self.run.max_retries.min(10);
-        if !matches!(self.output_type.as_str(), "auto" | "pdfa" | "pdf") {
-            self.output_type = "auto".into();
+        if !matches!(self.tool.output_type.as_str(), "auto" | "pdfa" | "pdf") {
+            self.tool.output_type = "auto".into();
         }
-        self.languages.retain(|l| !l.trim().is_empty());
-        if self.languages.is_empty() {
-            self.languages.push("eng".into());
+        self.tool.languages.retain(|l| !l.trim().is_empty());
+        if self.tool.languages.is_empty() {
+            self.tool.languages.push("eng".into());
         }
         self.output.suffix = self.output.suffix.replace(['/', '\\'], "");
         if self.output.suffix.is_empty() && self.output.output_mode == OutputMode::Suffix {
@@ -269,6 +279,9 @@ impl Settings {
         Ok(())
     }
 
+}
+
+impl OcrSettings {
     /// Keyword arguments for `ocrmypdf.ocr()`.
     pub fn ocrmypdf_options(&self, sidecar: Option<&std::path::Path>) -> Value {
         let mode = match self.mode {

@@ -673,7 +673,7 @@ impl Engine {
         let spec = json!({
             "input": job.input,
             "output": plan.partial_path,
-            "options": g.settings.ocrmypdf_options(plan.sidecar_partial.as_deref()),
+            "options": g.settings.tool.ocrmypdf_options(plan.sidecar_partial.as_deref()),
         });
         let mut cmd = rt.command(&rt.python);
         cmd.arg(&rt.worker)

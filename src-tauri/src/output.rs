@@ -119,7 +119,7 @@ pub fn plan(job: &Job, s: &Settings, taken: &HashSet<PathBuf>) -> Result<OutputP
         }
     };
 
-    let (sidecar_final, sidecar_partial) = if s.sidecar {
+    let (sidecar_final, sidecar_partial) = if s.tool.sidecar {
         (
             Some(with_ext(&final_path, "txt")),
             Some(partial_for(&final_path, job.id, "txt")),
