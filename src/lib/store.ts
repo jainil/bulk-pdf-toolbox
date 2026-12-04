@@ -3,6 +3,9 @@ import { listen } from "@tauri-apps/api/event";
 import { api } from "./api";
 import type { Job, Meta } from "./types";
 
+// Until the UI shell is generic (Phase 3), the only tool is OCR.
+const TOOL = "ocr";
+
 interface JobsEvent {
   upserts: Job[];
   removed: number[];
@@ -40,7 +43,7 @@ export function useEngine(onFinished?: (e: FinishedEvent) => void) {
     const unlisten: Array<() => void> = [];
     (async () => {
       unlisten.push(
-        await listen<JobsEvent>("engine://jobs", ({ payload }) => {
+        await listen<JobsEvent>(`engine://${TOOL}/jobs`, ({ payload }) => {
           const m = jobs.current;
           if (payload.removed.length) {
             const gone = new Set(payload.removed);
@@ -54,9 +57,9 @@ export function useEngine(onFinished?: (e: FinishedEvent) => void) {
           setVersion((v) => v + 1);
         }),
       );
-      unlisten.push(await listen<Meta>("engine://meta", ({ payload }) => setMeta(payload)));
+      unlisten.push(await listen<Meta>(`engine://${TOOL}/meta`, ({ payload }) => setMeta(payload)));
       unlisten.push(
-        await listen<FinishedEvent>("engine://finished", ({ payload }) => finishedRef.current?.(payload)),
+        await listen<FinishedEvent>(`engine://${TOOL}/finished`, ({ payload }) => finishedRef.current?.(payload)),
       );
       if (!disposed) await resync();
     })();

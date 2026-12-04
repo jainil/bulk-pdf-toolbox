@@ -45,8 +45,8 @@ function seed() {
 }
 
 const meta = (): Meta => ({ state, fatal: null, settings });
-const pushJobs = (list: Job[], removed: number[] = []) => emit("engine://jobs", { upserts: list, removed });
-const pushMeta = () => emit("engine://meta", meta());
+const pushJobs = (list: Job[], removed: number[] = []) => emit("engine://ocr/jobs", { upserts: list, removed });
+const pushMeta = () => emit("engine://ocr/meta", meta());
 
 function tick() {
   if (state !== "running") return;

@@ -303,9 +303,9 @@ fn bulk_happy_path() {
     assert!(text.contains("quick brown fox"), "OCR text missing: {text}");
     assert!(partials_in(h.files.path()).is_empty());
     assert!(
-        h.events.count("engine://finished") >= 1 || {
+        h.events.count("engine://ocr/finished") >= 1 || {
             std::thread::sleep(Duration::from_millis(400));
-            h.events.count("engine://finished") >= 1
+            h.events.count("engine://ocr/finished") >= 1
         }
     );
 

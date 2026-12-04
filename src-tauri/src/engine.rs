@@ -1053,14 +1053,16 @@ impl<T: Tool> Engine<T> {
         drop(g);
 
         if !upserts.is_empty() || !removed.is_empty() {
-            self.sink
-                .emit("engine://jobs", json_of(&JobsEvent { upserts, removed }));
+            self.sink.emit(
+                &event::<T>("jobs"),
+                json_of(&JobsEvent { upserts, removed }),
+            );
         }
         if let Some(m) = meta {
-            self.sink.emit("engine://meta", json_of(&m));
+            self.sink.emit(&event::<T>("meta"), json_of(&m));
         }
         if let Some(f) = finished {
-            self.sink.emit("engine://finished", json_of(&f));
+            self.sink.emit(&event::<T>("finished"), json_of(&f));
             self.sink.attention();
         }
     }
@@ -1232,6 +1234,11 @@ async fn read_lines<R: AsyncRead + Unpin>(r: R, mut f: impl FnMut(String)) {
             }
         }
     }
+}
+
+/// `engine://{tool}/{name}`: each tool's events are namespaced.
+pub fn event<T: Tool>(name: &str) -> String {
+    format!("engine://{}/{name}", T::ID)
 }
 
 fn json_of<T: Serialize>(v: &T) -> Value {

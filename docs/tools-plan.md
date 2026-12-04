@@ -122,7 +122,7 @@ its existing `tests/queue.rs` unchanged apart from the API rename.
 ### 1E. Wiring
 - [x] **1.16** Each Tauri command takes `tool: String` and looks up the engine,
       returning an error for an unknown tool. `runtime_info` stays global.
-- [ ] **1.17** Namespace the events as `engine://{tool}/jobs`, `/meta` and
+- [x] **1.17** Namespace the events as `engine://{tool}/jobs`, `/meta` and
       `/finished`.
 - [ ] **1.18** State files: `{tool}-queue.json`. OCR keeps `ocr-queue.json`, so
       existing queues survive the update.
