@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::model::{ConflictPolicy, Job, OutputMode, Settings};
+use crate::model::{ConflictPolicy, Job, OcrSettings, OutputMode, Settings, ToolPart};
 
 pub const PARTIAL_MARKER: &str = ".bpt-partial";
 
@@ -75,7 +75,7 @@ fn desired_path(job: &Job, s: &Settings) -> Result<PathBuf, PlanError> {
 impl Settings {
     fn suffix_or_default(&self) -> &str {
         if self.output.suffix.is_empty() {
-            "_ocr"
+            <OcrSettings as ToolPart>::OUTPUT.default_suffix
         } else {
             &self.output.suffix
         }

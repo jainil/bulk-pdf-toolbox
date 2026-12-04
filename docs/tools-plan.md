@@ -55,7 +55,7 @@ its existing `tests/queue.rs` unchanged apart from the API rename.
 - [x] **1.3** Use `#[serde(flatten)]` so the persisted OCR JSON keeps **exactly**
       the same shape. Add a unit test that deserializes a v1 `ocr-queue.json`
       fixture (copy one from a real install) and round-trips it.
-- [ ] **1.4** Move `sanitized()` / `validate_for_start()` into a trait so each part
+- [x] **1.4** Move `sanitized()` / `validate_for_start()` into a trait so each part
       validates itself. Per-tool rules: for example, Extract text forbids `Replace`.
 
 ### 1B. The `Tool` trait
