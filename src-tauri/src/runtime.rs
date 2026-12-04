@@ -13,7 +13,8 @@
 //!   bin/               tesseract, pngquant (+ their DLLs on Windows)
 //!   lib/               relocated dylibs (macOS)
 //!   tessdata/          *.traineddata
-//! worker/              bpt_ocr_worker.py + progress plugin
+//! worker/              bpt_worker.py, bpt_ops/ (one module per tool),
+//!                      ocrmypdf progress plugin
 //! ```
 
 use std::ffi::OsString;
@@ -81,7 +82,7 @@ pub fn locate(app: &AppHandle) -> Result<Runtime, String> {
                 root.join("../worker"),
             ]
             .into_iter()
-            .find(|d| d.join("bpt_ocr_worker.py").is_file());
+            .find(|d| d.join("bpt_worker.py").is_file());
             let Some(worker_dir) = worker_dir else {
                 return Err(format!("Worker script not found near {}", root.display()));
             };
@@ -143,7 +144,7 @@ impl Runtime {
         Runtime {
             env: build_env(&root),
             python: root.join(PY_REL),
-            worker: worker_dir.join("bpt_ocr_worker.py"),
+            worker: worker_dir.join("bpt_worker.py"),
             root,
         }
     }

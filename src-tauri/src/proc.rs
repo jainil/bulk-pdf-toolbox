@@ -105,7 +105,9 @@ pub fn reap_stale_worker(pgid: u32) {
         else {
             return;
         };
-        if String::from_utf8_lossy(&out.stdout).contains("bpt_ocr_worker.py") {
+        let cmd = String::from_utf8_lossy(&out.stdout);
+        // bpt_ocr_worker.py: workers of v0.1, left behind by an update.
+        if cmd.contains("bpt_worker.py") || cmd.contains("bpt_ocr_worker.py") {
             kill_tree(pgid);
         }
     }

@@ -137,7 +137,7 @@ its existing `tests/queue.rs` unchanged apart from the API rename.
 
 ## Phase 2: Generic worker (Python)
 
-- [ ] **2.1** Split `bpt_ocr_worker.py` into:
+- [x] **2.1** Split `bpt_ocr_worker.py` into:
   - `bpt_worker.py`: argv/JSON parsing, `emit()`, the parent watchdog, logging
     setup, and a top-level exception → exit-code mapping. It dispatches on
     `spec["tool"]`.

@@ -701,7 +701,8 @@ impl<T: Tool> Engine<T> {
             );
         }
 
-        let spec = T::worker_spec(&job, &plan, &g.settings);
+        let mut spec = T::worker_spec(&job, &plan, &g.settings);
+        spec["tool"] = Value::from(T::ID);
         let mut cmd = rt.command(&rt.python);
         cmd.arg(&rt.worker)
             .arg(spec.to_string())
