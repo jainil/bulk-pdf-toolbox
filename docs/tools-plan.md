@@ -454,11 +454,14 @@ is a **group**.
       and its tests pass. Remove the flag and the "Soon" badge before the release.
 - [ ] **8.3** Cross-tool "Send to…" on finished rows: OCR → Compress, Extract
       (no text) → OCR, Split parts → Merge. This needs only `add_paths(tool, …)`.
-- [ ] **8.4** CI: the per-tool e2e tests run in the existing `build.yml` test
+- [x] **8.4** CI: the per-tool e2e tests run in the existing `build.yml` test
       step on both OSes. Fixtures go in `src-tauri/tests/fixtures/`, as small
       generated PDFs (< 200 KB total), plus a `make_fixtures.py` that rebuilds
       them with the bundled Python.
-- [ ] **8.5** Persisted-state migration test: launch with a v0.1.1
+      *Status: committed fixtures total about 12 KB (`unicode.pdf`,
+      `v1-ocr-queue.json`); everything else is generated per test. Passing on
+      macOS. The Windows run waits for a push (see 1.20).*
+- [x] **8.5** Persisted-state migration test: launch with a v0.1.1
       `ocr-queue.json`, then check that the queue, the settings and the paused
       state are intact.
 
