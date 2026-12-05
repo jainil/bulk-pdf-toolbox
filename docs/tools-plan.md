@@ -331,7 +331,7 @@ architecture.
 - [ ] **6.6** *(v2)* By maximum file size.
 
 **Range parser, in Rust, unit-tested**
-- [ ] **6.7** `split::parse_ranges(&str, page_count) -> Result<Vec<Range>, RangeError>`.
+- [x] **6.7** `split::parse_ranges(&str, page_count) -> Result<Vec<Range>, RangeError>`.
       Handle whitespace, `-` open ends, overlap (allowed, warn), out-of-bounds
       (clamp and warn; if every range is out of bounds → Failed with a clear
       message), and `0` / reversed ranges (error). The UI validates live by
@@ -339,11 +339,11 @@ architecture.
       isn't known at that point, so it checks syntax only.
 
 **Naming**
-- [ ] **6.8** Template with tokens `{name}`, `{n}` (zero-padded to the part
+- [x] **6.8** Template with tokens `{name}`, `{n}` (zero-padded to the part
       count), `{start}`, `{end}` and `{title}` (bookmark mode; sanitized for both
       OS rule sets: reserved names `CON`/`PRN`…, trailing dots, `<>:"/\|?*`,
       max 120 chars). Default: `{name}_{n}`.
-- [ ] **6.9** Option: "Put parts in a folder named after the file", which gives
+- [x] **6.9** Option: "Put parts in a folder named after the file", which gives
       `invoice/invoice_01.pdf`. The plan step must know the part count before
       launch only for Every-N and Ranges. Bookmark mode learns it in the worker,
       so the worker reports the final names, and commit validates them against

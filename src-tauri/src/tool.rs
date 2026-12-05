@@ -231,6 +231,19 @@ pub trait Tool: Send + Sync + 'static {
     fn cpu_weight(_s: &Self::Settings) -> u32 {
         1
     }
+
+    /// After a successful run, before commit: settle outputs that could only
+    /// be named once the worker had run (Split's parts). `taken` holds the
+    /// outputs other running jobs reserved.
+    fn finalize(
+        _job: &Job,
+        _plan: &mut OutputPlan,
+        _exit: &WorkerExit,
+        _s: &ToolSettings<Self::Settings>,
+        _taken: &HashSet<PathBuf>,
+    ) -> Result<(), PlanError> {
+        Ok(())
+    }
 }
 
 /// `*.pdf`, not hidden and not one of our own partial outputs.

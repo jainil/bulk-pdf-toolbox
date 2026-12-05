@@ -22,6 +22,7 @@ use shared::Shared;
 use tools::compress::Compress;
 use tools::extract::Extract;
 use tools::ocr::Ocr;
+use tools::split::Split;
 
 type Engs<'a> = State<'a, Engines>;
 
@@ -67,6 +68,14 @@ async fn add_paths(
     tauri::async_runtime::spawn_blocking(move || engine.add_paths(paths))
         .await
         .map_err(|e| e.to_string())
+}
+
+/// Split: check a page-range list as the user types (syntax only).
+#[tauri::command]
+fn validate_ranges(ranges: String) -> Result<usize, String> {
+    tools::split::parse_ranges(&ranges)
+        .map(|r| r.len())
+        .map_err(|e| e.0)
 }
 
 #[tauri::command]
@@ -166,7 +175,8 @@ pub fn run() {
             let mut engines = Engines::new(Shared::new());
             engines.add::<Ocr>(TauriSink(app.handle().clone()), dir.clone(), rt.clone());
             engines.add::<Extract>(TauriSink(app.handle().clone()), dir.clone(), rt.clone());
-            engines.add::<Compress>(TauriSink(app.handle().clone()), dir, rt.clone());
+            engines.add::<Compress>(TauriSink(app.handle().clone()), dir.clone(), rt.clone());
+            engines.add::<Split>(TauriSink(app.handle().clone()), dir, rt.clone());
             app.manage(engines);
             app.manage(AppRuntime(rt));
             Ok(())
@@ -184,6 +194,7 @@ pub fn run() {
             runtime_info,
             add_paths,
             set_settings,
+            validate_ranges,
             start,
             pause,
             stop,

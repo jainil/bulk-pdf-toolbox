@@ -64,6 +64,8 @@ struct Proc {
     done: Option<(i32, String)>,
     /// `extra` of the worker's `done` event.
     done_extra: Option<Value>,
+    /// Paths from the worker's `artifact` events.
+    artifacts: Vec<PathBuf>,
     last_errors: VecDeque<String>,
 }
 
@@ -761,6 +763,7 @@ impl<T: Tool> Engine<T> {
                 suspended: false,
                 done: None,
                 done_extra: None,
+                artifacts: Vec::new(),
                 last_errors: VecDeque::new(),
             },
         );
@@ -851,6 +854,11 @@ impl<T: Tool> Engine<T> {
                     push_capped(log, format!("[{level}] {l}"), LOG_CAP);
                 }
             }
+            "artifact" => {
+                if let Some(path) = v["path"].as_str() {
+                    p.artifacts.push(PathBuf::from(path));
+                }
+            }
             "done" => {
                 let code = v["code"].as_i64().unwrap_or(15) as i32;
                 let msg = v["msg"].as_str().unwrap_or("").to_string();
@@ -881,7 +889,9 @@ impl<T: Tool> Engine<T> {
     fn on_exit(&self, id: u64, status: Option<ExitStatus>) {
         let mut g = self.lock();
         let g = &mut *g;
-        let Some(p) = g.procs.remove(&id) else { return };
+        let Some(mut p) = g.procs.remove(&id) else {
+            return;
+        };
         self.shared.scheduler.release(p.units);
         g.changed.insert(id);
         g.dirty = true;
@@ -929,9 +939,32 @@ impl<T: Tool> Engine<T> {
                         .filter(|m| !m.is_empty())
                         .or_else(|| p.last_errors.back().cloned()),
                     extra: p.done_extra.clone(),
-                    artifacts: Vec::new(),
+                    artifacts: std::mem::take(&mut p.artifacts),
                 };
-                match T::map_exit(&exit, &p.plan) {
+                let mut outcome = T::map_exit(&exit, &p.plan);
+                if matches!(outcome, ExitOutcome::Done { .. }) {
+                    let taken: HashSet<PathBuf> =
+                        g.procs.values().flat_map(|p| p.plan.reserved()).collect();
+                    match T::finalize(j, &mut p.plan, &exit, &g.settings, &taken) {
+                        Ok(()) => {}
+                        Err(PlanError::Exists(path)) => {
+                            let name = path.file_name().unwrap_or_default().to_string_lossy();
+                            outcome = ExitOutcome::Skipped {
+                                kind: ErrorKind::OutputExists,
+                                message: format!("Output already exists: {name}"),
+                                extra: exit.extra.clone(),
+                            };
+                        }
+                        Err(PlanError::Other(e)) => {
+                            outcome = ExitOutcome::Failed {
+                                retryable: true,
+                                kind: ErrorKind::OutputError,
+                                message: e,
+                            };
+                        }
+                    }
+                }
+                match outcome {
                     ExitOutcome::Done { message, extra } => match p.plan.commit(&j.input) {
                         Ok(note) => {
                             j.status = JobStatus::Done;

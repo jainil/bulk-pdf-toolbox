@@ -38,6 +38,8 @@ pub enum ErrorKind {
     NoText,
     /// Compress: the result wouldn't be meaningfully smaller.
     NoSavings,
+    /// Split by bookmarks: the file has none.
+    NoBookmarks,
     /// Digitally signed; skipped unless the user allows invalidating it.
     DigitallySigned,
     OutputExists,

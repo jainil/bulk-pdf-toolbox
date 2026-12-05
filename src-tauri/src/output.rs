@@ -249,11 +249,7 @@ pub fn plan_set(
         }
     };
 
-    let partial_dir = spec.parent.join(format!(
-        ".{}.{}{PARTIAL_MARKER}",
-        stem_of(&job.input),
-        job.id
-    ));
+    let partial_dir = set_partial_dir(job, &spec.parent);
     let artifacts = files
         .iter()
         .map(|f| Artifact {
@@ -271,6 +267,27 @@ pub fn plan_set(
         set_folder,
         replace_original: false,
     })
+}
+
+/// A set whose names are only known after the worker ran (see
+/// `Tool::finalize`): reserves just the partial folder that [`plan_set`] will
+/// use for the same job and parent.
+pub fn plan_deferred_set(job: &Job, parent: &Path) -> OutputPlan {
+    OutputPlan {
+        artifacts: Vec::new(),
+        partial_dir: Some(set_partial_dir(job, parent)),
+        output: parent.to_path_buf(),
+        set_folder: None,
+        replace_original: false,
+    }
+}
+
+fn set_partial_dir(job: &Job, parent: &Path) -> PathBuf {
+    parent.join(format!(
+        ".{}.{}{PARTIAL_MARKER}",
+        stem_of(&job.input),
+        job.id
+    ))
 }
 
 impl OutputPlan {
