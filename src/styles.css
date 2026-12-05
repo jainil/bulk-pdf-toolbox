@@ -93,7 +93,6 @@ h1, h2, h3, h4, p, dl, dd { margin: 0; }
 .nav-item:hover:not(:disabled) { background: color-mix(in srgb, var(--island) 55%, transparent); }
 .nav-item.active { background: var(--island); box-shadow: 0 0 0 1px var(--border), var(--island-shadow); font-weight: 600; }
 .nav-item:disabled { color: var(--faint); }
-.nav-item .soon { margin-left: auto; font-size: 11px; border: 1px solid var(--border-strong); border-radius: 10px; padding: 0 7px; }
 
 /* ---------- tool layout */
 .main { min-width: 0; height: 100%; }

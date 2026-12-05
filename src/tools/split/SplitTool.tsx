@@ -2,6 +2,7 @@ import { QueueTool, type ToolProps } from "../../components/QueueTool";
 import { PAGES_COLUMN, INPUT_SIZE_COLUMN, type Column } from "../../components/JobTable";
 import type { SplitSettings } from "../../lib/types";
 import { SettingsPanel } from "./SettingsPanel";
+import { Icon } from "../../components/Icon";
 
 const PARTS: Column = {
   id: "parts",
@@ -12,9 +13,19 @@ const PARTS: Column = {
 };
 
 export function SplitTool(props: ToolProps) {
+  const { sendTo } = props;
   return (
     <QueueTool<SplitSettings>
       {...props}
+      rowActions={(j) =>
+        sendTo &&
+        j.status === "done" &&
+        j.outputs.length > 1 && (
+          <button className="icon-btn" title="Send the parts to Merge" onClick={() => sendTo("merge", j.outputs)}>
+            <Icon name="merge" />
+          </button>
+        )
+      }
       tool="split"
       title="Split"
       subtitle="Cut PDFs into smaller files"

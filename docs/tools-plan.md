@@ -450,9 +450,9 @@ is a **group**.
 - [ ] **8.1** README: a feature section per tool, an architecture update
       (`tool.rs`, `tools/*`, `bpt_ops/*`), and the license table (add img2pdf
       LGPL and pdfminer MIT if they are used directly).
-- [ ] **8.2** Set `ready: true` for each tool in `App.tsx` once its phase is done
+- [x] **8.2** Set `ready: true` for each tool in `App.tsx` once its phase is done
       and its tests pass. Remove the flag and the "Soon" badge before the release.
-- [ ] **8.3** Cross-tool "Send to…" on finished rows: OCR → Compress, Extract
+- [x] **8.3** Cross-tool "Send to…" on finished rows: OCR → Compress, Extract
       (no text) → OCR, Split parts → Merge. This needs only `add_paths(tool, …)`.
 - [x] **8.4** CI: the per-tool e2e tests run in the existing `build.yml` test
       step on both OSes. Fixtures go in `src-tauri/tests/fixtures/`, as small
