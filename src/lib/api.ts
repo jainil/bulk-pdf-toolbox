@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { AddResult, JobStatus, RuntimeInfo, Snapshot, ToolId } from "./types";
+import type { AddResult, JobStatus, RuntimeInfo, Snapshot, ToolId, UpdateInfo } from "./types";
 
 /** Queue commands for one tool's engine. */
 export function toolApi<S = unknown>(tool: ToolId) {
@@ -37,4 +37,9 @@ export const api = {
   validateRanges: (ranges: string) => invoke<number>("validate_ranges", { ranges }),
   revealPath: (path: string) => invoke<void>("reveal_path", { path }),
   quit: () => invoke<void>("quit_app"),
+  checkUpdate: () => invoke<UpdateInfo | null>("check_update"),
+  /** Downloads, installs and restarts; only returns (rejecting) on failure. */
+  installUpdate: () => invoke<void>("install_update"),
+  isBusy: () => invoke<boolean>("is_busy"),
+  restart: () => invoke<void>("restart_app"),
 };

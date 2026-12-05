@@ -152,3 +152,9 @@ export interface AddResult {
   duplicates: number;
   ignored: number;
 }
+
+export interface UpdateInfo {
+  version: string;
+  currentVersion: string;
+  notes: string | null;
+}

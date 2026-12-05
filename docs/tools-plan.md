@@ -470,7 +470,7 @@ is a **group**.
 
 ## Phase 9: Release (once, at the end)
 
-- [ ] **9.1** Redo in-app updates (the PR #1 work) on the new architecture.
+- [x] **9.1** Redo in-app updates (the PR #1 work) on the new architecture.
       `install_update` calls `Engines::shutdown_all()`, so every tool's workers are
       killed and every queue is saved before installing. Reuse PR #1's CI release
       job and `make-update-manifest.py`.

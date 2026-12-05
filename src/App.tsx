@@ -5,6 +5,7 @@ import { api, toolApi } from "./lib/api";
 import { RuntimeContext } from "./lib/runtime";
 import type { RuntimeInfo, ToolId } from "./lib/types";
 import type { ToolProps, ToolStatus } from "./components/QueueTool";
+import { UpdateCard } from "./components/UpdateCard";
 import { OcrTool } from "./tools/ocr/OcrTool";
 import { ExtractTool } from "./tools/extract/ExtractTool";
 import { CompressTool } from "./tools/compress/CompressTool";
@@ -80,6 +81,7 @@ export default function App() {
               <NavStatus s={status[t.id]} />
             </button>
           ))}
+          <UpdateCard />
         </nav>
         <main className="main">
           {/* Every tool stays mounted so background queues keep their state. */}

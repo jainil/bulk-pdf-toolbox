@@ -9,6 +9,7 @@ pub mod runtime;
 pub mod shared;
 pub mod tool;
 pub mod tools;
+mod updater;
 
 use std::path::PathBuf;
 
@@ -206,6 +207,8 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updater::PendingUpdate::default())
         .setup(|app| {
             let rt = runtime::locate(app.handle());
             let dir = app
@@ -253,6 +256,10 @@ pub fn run() {
             open_path,
             reveal_path,
             quit_app,
+            updater::check_update,
+            updater::install_update,
+            updater::is_busy,
+            updater::restart_app,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
