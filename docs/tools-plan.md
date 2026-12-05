@@ -397,18 +397,21 @@ is a **group**.
       up/down, and Reverse.
 
 **Worker (`bpt_ops/merge.py`)**
-- [ ] **7.3** pikepdf: `dst = Pdf.new()`. For each source: open it (an encrypted
+- [x] **7.3** pikepdf: `dst = Pdf.new()`. For each source: open it (an encrypted
       or corrupt source fails the group *and names the file*), then
       `dst.pages.extend(src.pages)`. Progress counts per source file.
-- [ ] **7.4** Option: bookmark per source file, titled with the file name without
+- [x] **7.4** Option: bookmark per source file, titled with the file name without
       its extension. Option: keep the sources' own outlines nested under it.
-- [ ] **7.5** Option: insert a blank page after odd-length documents, for duplex
+- [x] **7.5** Option: insert a blank page after odd-length documents, for duplex
       printing.
-- [ ] **7.6** AcroForm: merging forms with clashing field names corrupts them.
+- [x] **7.6** AcroForm: merging forms with clashing field names corrupts them.
       Detect duplicate fully-qualified names, rename them with a `_N` suffix, and
       merge `/AcroForm /Fields`. If that proves fragile, offer "Flatten forms"
       and warn by default.
-- [ ] **7.7** Metadata: take the first file's info, or set a Title of the output
+      *Done with pikepdf 10.18's `Pdf.add_pages_from(forms="preserve")`, which
+      renames by fully qualified name (`name+1`) and also carries named
+      destinations and layers. Split uses it too.*
+- [x] **7.7** Metadata: take the first file's info, or set a Title of the output
       name.
 - [ ] **7.8** *(v2)* Accept JPG/PNG/TIFF inputs via img2pdf, which is already
       bundled. That gives "images → PDF" for free. `Tool::accepts` widens

@@ -179,8 +179,9 @@ def write_part(src, part: Part, path: str) -> None:
     import pikepdf
 
     dst = pikepdf.new()
-    for i in part.pages:
-        dst.pages.append(src.pages[i])
+    # Carries the part's form fields and named destinations; outlines aren't
+    # copied (v2), and links to pages outside the part are dropped below.
+    dst.add_pages_from(src, pages=part.pages, outlines="ignore")
     if "/Info" in src.trailer:
         dst.docinfo = dst.copy_foreign(src.trailer.Info)
     if "/Metadata" in src.Root:
