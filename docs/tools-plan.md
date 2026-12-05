@@ -369,9 +369,9 @@ architecture.
       there's no folder.
 
 **Tests**
-- [ ] **6.15** Rust: parser, naming and sanitization, multi-artifact commit,
+- [x] **6.15** Rust: parser, naming and sanitization, multi-artifact commit,
       rollback and conflict policies.
-- [ ] **6.16** e2e: every-N with a remainder, ranges, per-page on 500 pages
+- [x] **6.16** e2e: every-N with a remainder, ranges, per-page on 500 pages
       (time it), bookmarks with Unicode titles, a document without bookmarks in
       bookmark mode (→ Skipped "No bookmarks"), and a crash mid-split, which must
       leave no visible parts and clean up the partial dir on the next launch.
