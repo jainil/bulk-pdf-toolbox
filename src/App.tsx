@@ -13,7 +13,7 @@ import { MergeTool } from "./tools/merge/MergeTool";
 
 const TOOLS: { id: ToolId; name: string; icon: string; ready: boolean; Component?: (p: ToolProps) => React.ReactNode }[] = [
   { id: "ocr", name: "Bulk OCR", icon: "ocr", ready: true, Component: OcrTool },
-  { id: "merge", name: "Merge", icon: "merge", ready: false, Component: MergeTool },
+  { id: "merge", name: "Merge", icon: "merge", ready: true, Component: MergeTool },
   { id: "split", name: "Split", icon: "split", ready: true, Component: SplitTool },
   { id: "compress", name: "Compress", icon: "compress", ready: true, Component: CompressTool },
   { id: "extract", name: "Extract text", icon: "text", ready: true, Component: ExtractTool },
