@@ -54,7 +54,7 @@ from PIL import Image, ImageDraw, ImageFont
 img = Image.new("L", (1700, 2200), 255)
 d = ImageDraw.Draw(img)
 font = ImageFont.load_default(size=64)
-d.text((150, 300), "Bulk PDF Toolbox runtime check", fill=0, font=font)
+d.text((150, 300), "Epoch PDF Tools runtime check", fill=0, font=font)
 d.text((150, 450), "The quick brown fox jumps", fill=0, font=font)
 img.save(sys.argv[1], resolution=200)
 '@

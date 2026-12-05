@@ -47,7 +47,7 @@ def signature(path: Path) -> str:
     return sig.read_text().strip()
 
 
-stem = f"Bulk-PDF-Toolbox_{version}"
+stem = f"Epoch-PDF-Tools_{version}"
 
 # Installers for first-time downloads.
 publish(one("*.dmg"), f"{stem}_aarch64.dmg")

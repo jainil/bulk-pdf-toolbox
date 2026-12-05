@@ -1,4 +1,4 @@
-# Bulk PDF Toolbox
+# Epoch PDF Tools
 
 A Tauri desktop app for macOS and Windows for batch PDF work, with five tools:
 
@@ -40,7 +40,7 @@ regular searchable PDF. With format **PDF/A**, that file is marked as failed.
 - **Cancel / Retry / Remove / Process next**, for single files or a multi-select (⌘/Shift-click).
 - **Error handling**: ocrmypdf exit codes are mapped to clear states (encrypted, invalid PDF, already has text, missing input, output error, crashed, stalled). Temporary failures are retried automatically (configurable). If a language pack is missing, the whole queue pauses with a banner instead of failing every file.
 - **Crash-safe output**: workers write to a hidden `.name.<id>.bpt-partial.pdf` file, which is renamed into place only after success. A file under the real output name is never truncated.
-- **The queue survives quitting and crashes**: it is saved to `ocr-queue.json` in the app data folder (`~/Library/Application Support/com.bulkpdftoolbox.app/` or `%APPDATA%\com.bulkpdftoolbox.app\`). On the next launch it comes back paused, with a Resume prompt. Workers left over from a crash are cleaned up. On macOS a running worker kills itself when the app disappears, and a paused worker is reaped on the next launch. On Windows the Job Object is kill-on-close, so the OS ends the whole tree together with the app.
+- **The queue survives quitting and crashes**: it is saved to `ocr-queue.json` in the app data folder (`~/Library/Application Support/com.eleventhepoch.pdftools/` or `%APPDATA%\com.eleventhepoch.pdftools\`). On the next launch it comes back paused, with a Resume prompt. Workers left over from a crash are cleaned up. On macOS a running worker kills itself when the app disappears, and a paused worker is reaped on the next launch. On Windows the Job Object is kill-on-close, so the OS ends the whole tree together with the app.
 - **Stall timeout**: a file is killed if it makes no progress for N minutes of *unpaused* time. ocrmypdf's own tesseract timeout is wall-clock, so the worker sets it very high. Otherwise a long pause would silently drop the text layer from pages.
 - Live per-file progress ("OCR · page 7/12") through a small ocrmypdf progress plugin, plus overall progress and an ETA.
 - Output options: next to the original with a suffix, into a folder (keeping subfolders), or replace the original (the original goes to the Trash / Recycle Bin). File-exists policy: keep both, overwrite, or skip.
@@ -169,11 +169,11 @@ native code.
 CI=true pnpm tauri build
 ```
 
-- **macOS** produces `src-tauri/target/release/bundle/macos/Bulk PDF Toolbox.app` and
-  `bundle/dmg/Bulk PDF Toolbox_<ver>_aarch64.dmg`. `CI=true` skips the Finder
+- **macOS** produces `src-tauri/target/release/bundle/macos/Epoch PDF Tools.app` and
+  `bundle/dmg/Epoch PDF Tools_<ver>_aarch64.dmg`. `CI=true` skips the Finder
   AppleScript that only arranges the DMG window. Without it, the step fails when the
   terminal lacks Automation permission for Finder.
-- **Windows** produces `src-tauri/target/release/bundle/nsis/Bulk PDF Toolbox_<ver>_x64-setup.exe`
+- **Windows** produces `src-tauri/target/release/bundle/nsis/Epoch PDF Tools_<ver>_x64-setup.exe`
   (settings in `src-tauri/tauri.windows.conf.json`). It is a per-user install, so no
   admin is needed. The installer fetches the WebView2 runtime if the PC lacks it.
 
