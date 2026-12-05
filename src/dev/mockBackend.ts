@@ -25,7 +25,10 @@ const DEFAULTS: Record<ToolId, Record<string, unknown>> = {
     removeMetadata: false, removeThumbnails: true, invalidateSignatures: false, ...out("_compressed"), ...run,
   },
   split: { mode: "every", every: 1, ranges: "", template: "{name}_{n}", folderPerFile: false, ...out(""), ...run },
-  merge: { ...out(""), ...run },
+  merge: {
+    grouping: "single", leafFolders: false, order: "name", bookmarks: true, keepOutlines: true, blankAfterOdd: false,
+    title: "first_file", ...out(""), ...run,
+  },
 };
 
 interface Queue {
@@ -74,6 +77,12 @@ function finish(tool: ToolId, j: Job) {
       j.message = `${j.pages} parts`;
       break;
     }
+    case "merge":
+      j.output = (j.groupDir ?? j.input.replace(/\/[^/]*$/, "/Merged")) + ".pdf";
+      j.outputSize = j.sizeBytes;
+      j.extra = { fileCount: j.inputs.length, pageCount: j.inputs.length * 4 };
+      j.message = `${j.inputs.length} files, ${j.inputs.length * 4} pages`;
+      break;
     case "extract":
       j.output = j.input.replace(/\.pdf$/, ".txt");
       j.outputSize = Math.round(j.sizeBytes * 0.02);
@@ -101,6 +110,11 @@ function seed() {
   add(ocr, mk("nda_signed.pdf", "skipped", { errorKind: "digitally_signed", message: "Digitally signed — turn on “Process signed PDFs” to OCR it (breaks the signature)" }));
   add(ocr, mk("scan_broken.pdf", "failed", { attempts: 2, errorKind: "invalid_input", message: "Invalid or unsupported PDF: unable to find trailer dictionary" }));
   for (let i = 0; i < 3; i++) add(ocr, mk(`board_minutes_${i + 1}.pdf`, "running", { stage: "OCR", stageTotal: 12, pages: 12 }));
+  const mg = queue("merge");
+  const files = ["cover.pdf", "chapter 1.pdf", "chapter 2.pdf", "chapter 10.pdf", "appendix.pdf"].map(
+    (n) => `/Users/demo/Book/${n}`,
+  );
+  add(mg, mk("cover.pdf", "queued", { input: files[0], inputs: files, name: "Merged", sizeBytes: 8_400_000 }));
   const sp = queue("split");
   for (let i = 0; i < 4; i++) {
     const j = mk(`contract_${i}.pdf`, "queued");
@@ -173,6 +187,28 @@ export function installMockBackend() {
       switch (cmd) {
         case "get_snapshot":
           return { ...meta(q), jobs: all() };
+        case "merge_reorder": {
+          const j = q.jobs.get(a.groupId as number);
+          if (j) {
+            j.inputs = a.inputs as string[];
+            j.input = j.inputs[0] ?? j.input;
+            if (!j.inputs.length) q.jobs.delete(j.id);
+            pushJobs(tool, [j]);
+          }
+          return null;
+        }
+        case "merge_set_output": {
+          const j = q.jobs.get(a.groupId as number);
+          if (j) {
+            j.target = (a.path as string | null) ?? null;
+            pushJobs(tool, [j]);
+          }
+          return null;
+        }
+        case "merge_move":
+          return null;
+        case "page_counts":
+          return (a.paths as string[]).map((p) => 1 + (p.length % 12));
         case "validate_ranges": {
           const r = String(a.ranges ?? "").split(/[,;]/).map((x) => x.trim()).filter(Boolean);
           if (!r.length) throw "Enter at least one page range, e.g. 1-3, 4-";
@@ -229,6 +265,18 @@ export function installMockBackend() {
         }
         case "add_paths": {
           const paths = (a.paths as string[]) ?? [];
+          if (tool === "merge") {
+            const open = all().find((j) => j.status === "queued" && !j.groupDir);
+            if (open) {
+              open.inputs = [...open.inputs, ...paths];
+              pushJobs(tool, [open]);
+              return { added: paths.length, duplicates: 0, ignored: 0 };
+            }
+            const g = mk(paths[0].replace(/^.*[\\/]/, ""), "queued", { inputs: paths, name: "Merged" });
+            q.jobs.set(g.id, g);
+            pushJobs(tool, [g]);
+            return { added: paths.length, duplicates: 0, ignored: 0 };
+          }
           const added = paths.map((p) => mk(p.replace(/^.*[\\/]/, ""), "queued"));
           added.forEach((j) => q.jobs.set(j.id, j));
           pushJobs(tool, added);

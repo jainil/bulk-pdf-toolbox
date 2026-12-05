@@ -38,6 +38,12 @@ export interface SettingsPanelProps<S> {
   sample?: Job;
 }
 
+export interface ListContext {
+  jobs: Job[];
+  selected: Job[];
+  toast: (text: string, tone?: Toast["tone"]) => void;
+}
+
 /** A tool's queue at a glance, for the sidebar. */
 export interface ToolStatus {
   state: QueueState;
@@ -69,6 +75,13 @@ export interface QueueToolProps<S extends RunSettings> extends ToolProps {
   /** Columns between name and status (default: pages, size). */
   columns?: Column[];
   rowActions?: (j: Job) => ReactNode;
+  /** Problems to show before Start: `block` disables it, `warn` informs. */
+  startCheck?: (jobs: Job[]) => { block?: string; warn?: string } | null;
+  /** A panel beside the list (Merge's group editor). */
+  aside?: (ctx: ListContext) => ReactNode;
+  /** Shown instead of the filter row and table when it returns something
+   * (single-merge mode's file list). */
+  replaceList?: (ctx: ListContext) => ReactNode | null;
   /** Extra text in the progress summary (e.g. "Saved 1.2 GB across 340 files"). */
   summary?: (jobs: Job[]) => ReactNode;
 }
@@ -84,6 +97,9 @@ export function QueueTool<S extends RunSettings>({
   columns,
   rowActions,
   summary,
+  startCheck,
+  aside,
+  replaceList,
   active,
   onStatus,
 }: QueueToolProps<S>) {
@@ -214,7 +230,8 @@ export function QueueTool<S extends RunSettings>({
   useEffect(() => {
     onStatus?.({ state, pct: stats.pct, busy, failed: stats.c.failed });
   }, [onStatus, state, stats.pct, busy, stats.c.failed]);
-  const canStart = stats.c.queued > 0 || stats.c.running + stats.c.paused > 0;
+  const check = useMemo(() => startCheck?.(jobs) ?? null, [startCheck, jobs]);
+  const canStart = (stats.c.queued > 0 || stats.c.running + stats.c.paused > 0) && !check?.block;
   const suspendable = runtime?.supportsSuspend ?? true;
 
   const run = async (fn: () => Promise<unknown>) => {
@@ -226,6 +243,8 @@ export function QueueTool<S extends RunSettings>({
   };
 
   const selectedJobs = jobs.filter((j) => selected.has(j.id));
+  const listCtx: ListContext = { jobs, selected: selectedJobs, toast };
+  const replaced = jobs.length > 0 ? replaceList?.(listCtx) : null;
   const selIds = [...selected];
 
   // Keyboard shortcuts (visible tool only)
@@ -283,6 +302,19 @@ export function QueueTool<S extends RunSettings>({
           <div>
             {plural(stats.c.queued, "file")} waiting from your last session. Press <strong>Resume</strong> to continue.
           </div>
+        </div>
+      )}
+
+      {check?.block && stats.c.queued > 0 && (
+        <div className="banner error">
+          <Icon name="alert" />
+          <div>{check.block}</div>
+        </div>
+      )}
+      {check?.warn && !check.block && stats.c.queued > 0 && (
+        <div className="banner info">
+          <Icon name="alert" />
+          <div>{check.warn}</div>
         </div>
       )}
 
@@ -378,6 +410,13 @@ export function QueueTool<S extends RunSettings>({
           </section>
 
           <section className="island list-pane">
+            {replaced ? (
+              <>
+                {replaced}
+                {dragging && <div className="drop-overlay">Drop to add {accept.name}s</div>}
+              </>
+            ) : (
+            <>
             {/* While files are selected, the action bar takes the filter row's place
                 (same height) so rows never shift under the cursor between clicks. */}
             {selected.size > 0 ? (
@@ -447,8 +486,12 @@ export function QueueTool<S extends RunSettings>({
                 {dragging && <div className="drop-overlay">Drop to add {accept.name}s</div>}
               </>
             )}
+            </>
+            )}
           </section>
         </div>
+
+        {aside?.(listCtx)}
 
         {showSettings && meta && (
           <SettingsPanel

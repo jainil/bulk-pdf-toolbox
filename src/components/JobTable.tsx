@@ -269,14 +269,21 @@ const Row = memo(function Row({
   return (
     <div className={`row ${selected ? "selected" : ""} status-${j.status}`} style={grid}>
       {/* The click bubbles to the row wrapper, which does the toggling. */}
-      <Checkbox state={selected ? "on" : "off"} label={`Select ${fileName(j.input)}`} />
+      <Checkbox state={selected ? "on" : "off"} label={`Select ${j.name ?? fileName(j.input)}`} />
       <div className="cell file">
-        <div className="name" title={j.input}>
-          {fileName(j.input)}
+        {/* A Merge group shows its name and file count. */}
+        <div className="name" title={j.name ? j.inputs.join("\n") : j.input}>
+          {j.name ?? fileName(j.input)}
         </div>
         <div className="path" title={j.output ?? j.input}>
           {/* LRM marks keep the path left-to-right while .path truncates from the left. */}
-          {"\u200E" + (j.status === "done" && j.output ? `→ ${tildify(j.output)}` : tildify(dirName(j.input))) + "\u200E"}
+          {"\u200E" +
+            (j.status === "done" && j.output
+              ? `→ ${tildify(j.output)}`
+              : j.name
+                ? `${j.inputs.length} file${j.inputs.length === 1 ? "" : "s"} · ${tildify(dirName(j.groupDir ?? j.input))}`
+                : tildify(dirName(j.input))) +
+            "\u200E"}
         </div>
       </div>
       {columns.map((c) => (

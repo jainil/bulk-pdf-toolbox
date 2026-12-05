@@ -26,6 +26,10 @@ export type ErrorKind =
 export interface Job {
   id: number;
   /** For a Merge group, the first source; all sources are in `inputs`. */
+  /** Merge group: its name, the folder it came from, a chosen output path. */
+  name?: string | null;
+  groupDir?: string | null;
+  target?: string | null;
   input: string;
   /** Merge only: every source in order. Empty for one-file jobs. */
   inputs: string[];
@@ -111,6 +115,16 @@ export interface SplitSettings extends OutputSettings, RunSettings {
   ranges: string;
   template: string;
   folderPerFile: boolean;
+}
+
+export interface MergeSettings extends OutputSettings, RunSettings {
+  grouping: "single" | "per_folder";
+  leafFolders: boolean;
+  order: "name" | "modified";
+  bookmarks: boolean;
+  keepOutlines: boolean;
+  blankAfterOdd: boolean;
+  title: "first_file" | "output_name";
 }
 
 export interface Meta<S = Settings> {

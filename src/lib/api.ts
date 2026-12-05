@@ -27,6 +27,12 @@ export type ToolApi<S = any> = ReturnType<typeof toolApi<S>>;
 export const api = {
   runtimeInfo: () => invoke<RuntimeInfo>("runtime_info"),
   openPath: (path: string) => invoke<void>("open_path", { path }),
+  /** Merge: reorder/drop a group's files, move files between groups, set its output. */
+  mergeReorder: (groupId: number, inputs: string[]) => invoke<void>("merge_reorder", { groupId, inputs }),
+  mergeMove: (fromGroup: number, toGroup: number | null, paths: string[]) =>
+    invoke<void>("merge_move", { fromGroup, toGroup, paths }),
+  mergeSetOutput: (groupId: number, path: string | null) => invoke<void>("merge_set_output", { groupId, path }),
+  pageCounts: (paths: string[]) => invoke<(number | null)[]>("page_counts", { paths }),
   /** Split: number of parts a range list makes, or the syntax error. */
   validateRanges: (ranges: string) => invoke<number>("validate_ranges", { ranges }),
   revealPath: (path: string) => invoke<void>("reveal_path", { path }),

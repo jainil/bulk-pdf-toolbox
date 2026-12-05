@@ -298,3 +298,29 @@ h1, h2, h3, h4, p, dl, dd { margin: 0; }
 .settings input.invalid { border-color: var(--err); }
 .error-text { color: var(--err); }
 .settings small.preview { display: block; margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, monospace; font-size: 11px; }
+
+/* Merge: a group's ordered files */
+.merge-aside { width: 420px; flex: none; display: flex; flex-direction: column; min-height: 0; }
+.aside-hint { margin: auto; padding: 24px; text-align: center; }
+.group-editor { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.group-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px 4px 18px; flex-wrap: wrap; }
+.group-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.group-title strong { font-size: 15px; }
+.group-actions { display: flex; gap: 6px; }
+.group-target { padding: 0 18px 10px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group-target .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; }
+.group-files { list-style: none; margin: 0; padding: 0 6px 8px; overflow: auto; flex: 1; border-top: 1px solid var(--line, rgba(127,127,127,.15)); }
+.group-files li { display: grid; grid-template-columns: 18px 28px 1fr 44px auto; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; border-top: 2px solid transparent; border-bottom: 2px solid transparent; }
+.group-files li:hover { background: var(--hover, rgba(127,127,127,.08)); }
+.group-files li.dragging { opacity: .4; }
+.group-files li.over-before { border-top-color: var(--accent); }
+.group-files li.over-after { border-bottom-color: var(--accent); }
+.group-files .grip { cursor: grab; opacity: .45; display: flex; }
+.group-files .idx { opacity: .55; font-variant-numeric: tabular-nums; text-align: right; }
+.group-files .file-cell { display: flex; flex-direction: column; min-width: 0; }
+.group-files .file-cell .name, .group-files .file-cell .path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group-files .file-cell .path { font-size: 11.5px; opacity: .55; }
+.group-files .pages { text-align: right; font-variant-numeric: tabular-nums; opacity: .8; }
+.group-files .row-btns { display: flex; gap: 2px; opacity: 0; }
+.group-files li:hover .row-btns { opacity: 1; }
+.group-editor.full .group-head { padding-top: 14px; }

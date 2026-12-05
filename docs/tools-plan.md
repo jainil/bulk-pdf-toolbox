@@ -427,12 +427,12 @@ is a **group**.
 - [ ] **7.11** Persisted groups must survive a restart, including manual order.
 
 **UI**
-- [ ] **7.12** `MergeTool.tsx` is **not** just `QueueTool`. On the left, the
+- [x] **7.12** `MergeTool.tsx` is **not** just `QueueTool`. On the left, the
       group list (one row per group, using QueueTool's table). On the right, the
       ordered file list of the selected group, with drag handles, page counts
       (fetched lazily through a `page_count` command), total pages and size.
       Single-merge mode hides the group list.
-- [ ] **7.13** Validation before Start: an empty group, a group with 1 file (warn,
+- [x] **7.13** Validation before Start: an empty group, a group with 1 file (warn,
       "nothing to merge"), or a missing source.
 
 **Tests**
