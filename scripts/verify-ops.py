@@ -34,8 +34,8 @@ SPECS = {
     "extract": ({"input": pdf, "output": out("x.txt"), "options": {}}, [out("x.txt")]),
     "compress": ({"input": pdf, "output": out("c.pdf"), "options": {"preset": "balanced", "minSaving": 0}}, []),
     "split": (
-        {"input": pdf, "outputDir": out("parts"), "options": {"mode": "every", "every": 1, "names": ["p1.pdf"]}},
-        [os.path.join(out("parts"), "p1.pdf")],
+        {"input": pdf, "outputDir": out("parts"), "options": {"mode": "every", "every": 1}},
+        [os.path.join(out("parts"), "0001.part")],
     ),
     "merge": ({"inputs": [pdf, pdf], "output": out("m.pdf"), "options": {}}, [out("m.pdf")]),
 }

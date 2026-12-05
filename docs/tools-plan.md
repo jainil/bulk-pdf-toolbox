@@ -318,12 +318,12 @@ architecture.
 1 PDF in → N PDFs out. It uses the multi-artifact commit from 1.11.
 
 **Modes**
-- [ ] **6.1** Every *N* pages.
-- [ ] **6.2** Page ranges: `1-3, 4-10, 11-`. Each range becomes one file, and
+- [x] **6.1** Every *N* pages.
+- [x] **6.2** Page ranges: `1-3, 4-10, 11-`. Each range becomes one file, and
       `odd` / `even` / `last` are accepted. An *Extract pages* preset is a single
       range → 1 file.
-- [ ] **6.3** Each page into its own file.
-- [ ] **6.4** By top-level bookmarks. Each outline entry starts a part, and the
+- [x] **6.3** Each page into its own file.
+- [x] **6.4** By top-level bookmarks. Each outline entry starts a part, and the
       title becomes the file name.
 - [ ] **6.5** *(v2)* By blank separator pages. Render at low DPI with pdfium and
       call a page blank when the dark-pixel ratio is under a threshold. Useful
@@ -351,14 +351,14 @@ architecture.
       `done` event.
 
 **Worker (`bpt_ops/split.py`)**
-- [ ] **6.10** pikepdf: for each part, `Pdf.new()`, then
+- [x] **6.10** pikepdf: for each part, `Pdf.new()`, then
       `dst.pages.extend(src.pages[a:b])`. Copy the document info and XMP. Drop
       outlines, or (v2) copy the subtree that falls inside the range. Remove link
       annotations whose destinations fall outside the part. Keep page labels
       relative.
-- [ ] **6.11** Write each part into the partial dir and emit
+- [x] **6.11** Write each part into the partial dir and emit
       `{"t":"artifact","path":…}` per part, so the UI can show "part 3/7".
-- [ ] **6.12** Signed: splitting doesn't modify the source, but each part loses
+- [x] **6.12** Signed: splitting doesn't modify the source, but each part loses
       the signature. Warn and don't block (D5).
 
 **UI**
