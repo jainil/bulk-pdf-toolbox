@@ -303,7 +303,7 @@ architecture.
 - [x] **5.9** Default output: suffix `_compressed`.
 
 **Tests**
-- [ ] **5.10** e2e: a scanned 300-dpi PDF comes out smaller, and its pages render
+- [x] **5.10** e2e: a scanned 300-dpi PDF comes out smaller, and its pages render
       with SSIM > 0.9 at Balanced. A digital text PDF must not grow, and its text
       must still extract the same. Also: an already-compressed file → Skipped,
       SMask transparency preserved, CMYK JPEG preserved, signed → Skipped,

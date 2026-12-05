@@ -95,6 +95,15 @@ pub struct Harness<T: Tool> {
 
 impl<T: Tool> Harness<T> {
     pub fn new(rt: Runtime, f: impl FnOnce(&mut ToolSettings<T::Settings>)) -> Self {
+        // Replace mode "trashes" into a temp dir, never the user's Trash.
+        // SAFETY: every test sets the same value; nothing reads it concurrently
+        // in a way that could observe a torn write.
+        unsafe {
+            std::env::set_var(
+                "BPT_TRASH_DIR",
+                std::env::temp_dir().join(format!("bpt-test-trash-{}", std::process::id())),
+            )
+        };
         let state_dir = tempfile::tempdir().unwrap();
         let files = tempfile::tempdir().unwrap();
         let events = Recorder::default();
@@ -177,4 +186,31 @@ pub fn partials_in(dir: &Path) -> Vec<PathBuf> {
         .filter(|e| e.file_name().to_string_lossy().contains(".bpt-partial"))
         .map(|e| e.into_path())
         .collect()
+}
+
+/// Lowest per-page SSIM of the first pages of two PDFs (pdfium at 72 dpi; see
+/// scripts/compress-bench.py). 1.0 means identical.
+pub fn similarity(rt: &Runtime, a: &Path, b: &Path) -> f64 {
+    let bench = manifest().join("../scripts/compress-bench.py");
+    py(
+        rt,
+        "import sys, importlib.util as u\n\
+         s = u.spec_from_file_location('bench', sys.argv[1]); m = u.module_from_spec(s); s.loader.exec_module(m)\n\
+         print(m.similarity(sys.argv[2], sys.argv[3]))",
+        &[&bench, a, b],
+    )
+    .trim()
+    .parse()
+    .unwrap()
+}
+
+/// pdfium's text of every page, joined.
+pub fn pdf_text(rt: &Runtime, pdf: &Path) -> String {
+    py(
+        rt,
+        "import sys, pypdfium2 as p\n\
+         d = p.PdfDocument(sys.argv[1])\n\
+         print('\\f'.join(d[i].get_textpage().get_text_range() for i in range(len(d))))",
+        &[pdf],
+    )
 }

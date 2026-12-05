@@ -17,6 +17,9 @@ photo.pdf     2 pages with a 300-dpi photo-like RGB image each
 bookmarks.pdf 6 pages with 3 top-level bookmarks (Unicode titles)
 form.pdf      1 page with a text form field named "name"
 signed.pdf    text.pdf marked as signed (AcroForm /SigFlags 3)
+smask.pdf     a 300-dpi RGBA image (soft mask transparency) over text, then
+              a page with a 300-dpi photo
+cmyk.pdf      a 300-dpi CMYK JPEG
 """
 
 import os
@@ -81,6 +84,44 @@ def form_pdf(path):
         pdf.save(path)
 
 
+def smask_pdf(path, tmp):
+    img = Image.new("RGBA", (1500, 1500), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    for i in range(0, 1500, 10):
+        d.ellipse([i // 2, i // 3, 1500 - i // 2, 1500 - i // 4], outline=(i % 255, 80, 200, 128 + i % 127), width=6)
+    png = os.path.join(tmp, "smask.png")
+    img.save(png)
+    p = FPDF()
+    p.set_font("helvetica", size=14)
+    p.add_page()
+    p.cell(0, 10, "Text under a transparent image")
+    p.image(png, x=10, y=10, w=127)  # 1500 px over 5 in: 300 dpi
+    # Page 2: an opaque 300-dpi photo, so the file has something to shrink.
+    photo = Image.new("RGB", (1500, 1500))
+    d = ImageDraw.Draw(photo)
+    for y in range(0, 1500, 5):
+        d.rectangle([(0, y), (1500, y + 5)], fill=(y % 255, 120, 255 - y % 255))
+    jpg = os.path.join(tmp, "smask.jpg")
+    photo.save(jpg, quality=95)
+    p.add_page()
+    p.image(jpg, x=10, y=10, w=127)
+    p.output(path)
+    os.remove(jpg)
+
+
+def cmyk_pdf(path, tmp):
+    import img2pdf
+
+    img = Image.new("CMYK", (1500, 1500))
+    d = ImageDraw.Draw(img)
+    for y in range(0, 1500, 5):
+        d.rectangle([(0, y), (1500, y + 5)], fill=(y % 255, 255 - y % 255, 60, 20))
+    jpg = os.path.join(tmp, "cmyk.jpg")
+    img.save(jpg, quality=95, dpi=(300, 300))
+    with open(path, "wb") as f:
+        f.write(img2pdf.convert(jpg))
+
+
 def build(out, names):
     os.makedirs(out, exist_ok=True)
     j = lambda n: os.path.join(out, n)  # noqa: E731
@@ -113,9 +154,15 @@ def build(out, names):
         bookmarks_pdf(j("bookmarks.pdf"))
     if "form" in names:
         form_pdf(j("form.pdf"))
+    if "smask" in names:
+        smask_pdf(j("smask.pdf"), out)
+        os.remove(j("smask.png"))
+    if "cmyk" in names:
+        cmyk_pdf(j("cmyk.pdf"), out)
+        os.remove(j("cmyk.jpg"))
 
 
-ALL = {"text", "scan", "mixed", "owner", "user", "signed", "corrupt", "long", "photo", "bookmarks", "form"}
+ALL = {"text", "scan", "mixed", "owner", "user", "signed", "corrupt", "long", "photo", "bookmarks", "form", "smask", "cmyk"}
 
 if __name__ == "__main__":
     build(sys.argv[1], set(sys.argv[2:]) or ALL)

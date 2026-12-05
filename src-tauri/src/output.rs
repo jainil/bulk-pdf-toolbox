@@ -349,7 +349,7 @@ impl OutputPlan {
         let mut note = None;
         if self.replace_original
             && input.exists()
-            && let Err(e) = trash::delete(input)
+            && let Err(e) = move_to_trash(input)
         {
             // Never destroy the original: keep it next to the output instead.
             let stem = input.file_stem().unwrap_or_default().to_string_lossy();
@@ -364,7 +364,7 @@ impl OutputPlan {
                 })
                 .find(|p| !p.exists())
                 .ok_or("Could not back up original")?;
-            fs::rename(input, &backup).map_err(|e2| {
+            fs::rename(input, &backup).map_err(|e2: std::io::Error| {
                 format!("Could not move original to Trash ({e}) or back it up ({e2})")
             })?;
             note = Some(format!(
@@ -736,4 +736,23 @@ mod tests {
         p.commit(&input).unwrap();
         assert!(!d.path().join("a_ocr.txt").exists());
     }
+}
+
+/// The system Trash, or `$BPT_TRASH_DIR` when set (tests: the real Trash
+/// goes through Finder on macOS, which is slow and touches the user's Trash).
+fn move_to_trash(path: &Path) -> Result<(), String> {
+    if let Some(dir) = std::env::var_os("BPT_TRASH_DIR") {
+        let dir = PathBuf::from(dir);
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let name = format!(
+            "{}-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0),
+            path.file_name().unwrap_or_default().to_string_lossy()
+        );
+        return fs::rename(path, dir.join(name)).map_err(|e| e.to_string());
+    }
+    trash::delete(path).map_err(|e| e.to_string())
 }
