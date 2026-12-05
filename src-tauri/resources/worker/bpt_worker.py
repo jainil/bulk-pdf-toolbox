@@ -1,4 +1,4 @@
-"""Worker for Bulk PDF Toolbox.
+"""Worker for Epoch PDF Tools.
 
 Runs exactly one job for one tool and reports structured events to stdout,
 one JSON object per line, so the Rust side can show progress without a TTY:

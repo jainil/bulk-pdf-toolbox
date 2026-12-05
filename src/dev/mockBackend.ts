@@ -217,7 +217,7 @@ export function installMockBackend() {
           return r.length;
         }
         case "runtime_info":
-          return { ok: true, root: "/Applications/Bulk PDF Toolbox.app/Contents/Resources/runtime", error: null, ocrmypdf: "17.14.2", tesseract: "5.5.4", languages: ["deu", "eng", "fra", "hin", "spa"], supportsSuspend: true };
+          return { ok: true, root: "/Applications/Epoch PDF Tools.app/Contents/Resources/runtime", error: null, ocrmypdf: "17.14.2", tesseract: "5.5.4", languages: ["deu", "eng", "fra", "hin", "spa"], supportsSuspend: true };
         case "start":
           q.state = "running";
           all().filter((j) => j.status === "paused").forEach((j) => (j.status = "running"));
