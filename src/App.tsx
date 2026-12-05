@@ -13,7 +13,7 @@ const TOOLS: { id: ToolId; name: string; icon: string; ready: boolean; Component
   { id: "ocr", name: "Bulk OCR", icon: "ocr", ready: true, Component: OcrTool },
   { id: "merge", name: "Merge", icon: "merge", ready: false },
   { id: "split", name: "Split", icon: "split", ready: false },
-  { id: "compress", name: "Compress", icon: "compress", ready: false, Component: CompressTool },
+  { id: "compress", name: "Compress", icon: "compress", ready: true, Component: CompressTool },
   { id: "extract", name: "Extract text", icon: "text", ready: true, Component: ExtractTool },
 ];
 
