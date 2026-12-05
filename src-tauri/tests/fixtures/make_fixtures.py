@@ -14,6 +14,7 @@ user.pdf      text.pdf with a user password
 corrupt.pdf   a PDF header and garbage
 long.pdf      300 pages of text
 long500.pdf   500 pages of text
+five.pdf      5 pages of text
 photo.pdf     2 pages with a 300-dpi photo-like RGB image each
 bookmarks.pdf 6 pages with 3 top-level bookmarks (Unicode titles)
 form.pdf      1 page with a text form field named "name"
@@ -149,6 +150,8 @@ def build(out, names):
             f.write(b"%PDF-1.7\n garbage garbage \n%%EOF")
     if "long" in names:
         text_pdf(j("long.pdf"), pages=300, blank=False)
+    if "five" in names:
+        text_pdf(j("five.pdf"), pages=5, blank=False)
     if "long500" in names:
         text_pdf(j("long500.pdf"), pages=500, blank=False)
     if "photo" in names:
@@ -165,7 +168,7 @@ def build(out, names):
         os.remove(j("cmyk.jpg"))
 
 
-ALL = {"text", "scan", "mixed", "owner", "user", "signed", "corrupt", "long", "long500", "photo", "bookmarks", "form", "smask", "cmyk"}
+ALL = {"text", "scan", "mixed", "owner", "user", "signed", "corrupt", "long", "long500", "five", "photo", "bookmarks", "form", "smask", "cmyk"}
 
 if __name__ == "__main__":
     build(sys.argv[1], set(sys.argv[2:]) or ALL)

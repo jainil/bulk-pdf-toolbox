@@ -424,7 +424,7 @@ is a **group**.
 - [x] **7.10** Output: single merge → an explicit path, or by default
       `Merged.pdf` next to the first file. Bulk → `<folder name>.pdf` next to the
       folder, or into the output folder. The conflict policy is unchanged.
-- [ ] **7.11** Persisted groups must survive a restart, including manual order.
+- [x] **7.11** Persisted groups must survive a restart, including manual order.
 
 **UI**
 - [x] **7.12** `MergeTool.tsx` is **not** just `QueueTool`. On the left, the
@@ -436,9 +436,9 @@ is a **group**.
       "nothing to merge"), or a missing source.
 
 **Tests**
-- [ ] **7.14** Rust: natural sort, grouping by folder and leaf folder, reorder
+- [x] **7.14** Rust: natural sort, grouping by folder and leaf folder, reorder
       persistence.
-- [ ] **7.15** e2e: 3 files → page count is the sum and the bookmarks are right;
+- [x] **7.15** e2e: 3 files → page count is the sum and the bookmarks are right;
       200 files × 5 pages; a duplicate form field rename; an encrypted source
       names the file in its error; odd-page padding; bulk mode with 3 folders →
       3 outputs.

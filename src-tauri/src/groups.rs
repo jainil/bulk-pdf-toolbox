@@ -80,6 +80,9 @@ fn dir_name(d: &Path) -> String {
         .unwrap_or_else(|| SINGLE_NAME.into())
 }
 
+/// (base folder, files) of one group being built.
+type Bucket = (PathBuf, Vec<(PathBuf, u64)>);
+
 pub fn make_groups(found: Vec<Found>, rule: Grouping) -> Vec<NewGroup> {
     if found.is_empty() {
         return Vec::new();
@@ -97,7 +100,7 @@ pub fn make_groups(found: Vec<Found>, rule: Grouping) -> Vec<NewGroup> {
     }
     // Key: the group's folder (None for loose files). BTreeMap keeps the
     // groups in a stable, path order.
-    let mut buckets: BTreeMap<Option<PathBuf>, (PathBuf, Vec<(PathBuf, u64)>)> = BTreeMap::new();
+    let mut buckets: BTreeMap<Option<PathBuf>, Bucket> = BTreeMap::new();
     for f in found {
         let key = match &f.root {
             None => None,

@@ -484,6 +484,25 @@ fn remove_any(p: &Path) {
     }
 }
 
+/// The system Trash, or `$BPT_TRASH_DIR` when set (tests: the real Trash
+/// goes through Finder on macOS, which is slow and touches the user's Trash).
+fn move_to_trash(path: &Path) -> Result<(), String> {
+    if let Some(dir) = std::env::var_os("BPT_TRASH_DIR") {
+        let dir = PathBuf::from(dir);
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let name = format!(
+            "{}-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0),
+            path.file_name().unwrap_or_default().to_string_lossy()
+        );
+        return fs::rename(path, dir.join(name)).map_err(|e| e.to_string());
+    }
+    trash::delete(path).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -781,23 +800,4 @@ mod tests {
         p.commit(&input).unwrap();
         assert!(!d.path().join("a_ocr.txt").exists());
     }
-}
-
-/// The system Trash, or `$BPT_TRASH_DIR` when set (tests: the real Trash
-/// goes through Finder on macOS, which is slow and touches the user's Trash).
-fn move_to_trash(path: &Path) -> Result<(), String> {
-    if let Some(dir) = std::env::var_os("BPT_TRASH_DIR") {
-        let dir = PathBuf::from(dir);
-        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let name = format!(
-            "{}-{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0),
-            path.file_name().unwrap_or_default().to_string_lossy()
-        );
-        return fs::rename(path, dir.join(name)).map_err(|e| e.to_string());
-    }
-    trash::delete(path).map_err(|e| e.to_string())
 }
