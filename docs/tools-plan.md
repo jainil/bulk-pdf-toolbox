@@ -26,8 +26,9 @@ keep-awake then come for free.
 Order: **foundation → Extract text → Compress → Split → Merge**. Each tool is less
 like OCR than the one before it. Extract is 1→1 and writes no PDF, Compress is 1→1,
 Split is 1→N, and Merge is N→1 with a different UI. There is **one release at the
-end** (Phase 9), not one per tool. Work lands on `main` behind the `ready` flag in
-`App.tsx`, so unfinished tools stay hidden.
+end** (Phase 9), not one per tool. Work lands behind the `ready` flag in
+`App.tsx`, so unfinished tools stay hidden (removed in 8.2 once all five were
+done).
 
 ---
 
@@ -447,7 +448,7 @@ is a **group**.
 
 ## Phase 8: Cross-cutting and finishing
 
-- [ ] **8.1** README: a feature section per tool, an architecture update
+- [x] **8.1** README: a feature section per tool, an architecture update
       (`tool.rs`, `tools/*`, `bpt_ops/*`), and the license table (add img2pdf
       LGPL and pdfminer MIT if they are used directly).
 - [x] **8.2** Set `ready: true` for each tool in `App.tsx` once its phase is done

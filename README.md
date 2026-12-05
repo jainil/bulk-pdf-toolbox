@@ -1,9 +1,19 @@
 # Bulk PDF Toolbox
 
-A Tauri desktop app for macOS and Windows for batch PDF work. The first tool is
-**Bulk OCR**: it makes hundreds of scanned PDFs searchable using
-[ocrmypdf](https://ocrmypdf.readthedocs.io) and Tesseract. Both ship inside the
-installer, so users don't need to install Homebrew, Python or anything else.
+A Tauri desktop app for macOS and Windows for batch PDF work, with five tools:
+
+- **Bulk OCR**: makes hundreds of scanned PDFs searchable, using
+  [ocrmypdf](https://ocrmypdf.readthedocs.io) and Tesseract.
+- **Merge**: combines PDFs into one, or makes one merged PDF per folder.
+- **Split**: cuts PDFs every N pages, by page ranges, page by page or at each
+  bookmark.
+- **Compress**: makes PDFs smaller by downsampling and recompressing images.
+- **Extract text**: saves each PDF's text as a `.txt` file.
+
+Everything they need ships inside the installer, so users don't need to install
+Homebrew, Python or anything else. All tools share one queue engine: pause,
+resume, retries, crash-safe output and a queue that survives restarts work the
+same way everywhere. Several tools can run at once and share one CPU budget.
 
 Ghostscript is **not** used. ocrmypdf 17 rasterizes pages with pdfium
 (`--rasterizer pypdfium`) and builds PDF/A itself with pikepdf
@@ -11,7 +21,18 @@ Ghostscript is **not** used. ocrmypdf 17 rasterizes pages with pdfium
 with format **Auto**, a file whose PDF/A output can't be validated is saved as a
 regular searchable PDF. With format **PDF/A**, that file is marked as failed.
 
-## Features (Bulk OCR)
+## Features
+
+### Every tool
+
+- Add files or whole folders (scanned recursively), or drag and drop them. Duplicates and non-PDFs are skipped.
+- **Pause / Resume** freezes each worker's whole process tree, so CPU use drops to zero right away and work continues from the same point on resume. **Stop** puts in-flight files back in the queue. **Cancel / Retry / Remove / Process next** work on single files or a multi-select (⌘/Shift-click).
+- **Crash-safe output**: workers write to hidden `.bpt-partial` files (or, for Split, a hidden folder), which are renamed into place only after success, all or nothing.
+- **The queue survives quitting and crashes**: each tool's queue is saved to `<tool>-queue.json` in the app data folder and comes back paused, with a Resume prompt.
+- Output next to the original or into a folder (keeping subfolders), with a file-exists policy: keep both, overwrite, or skip. OCR and Compress can also replace the original (it goes to the Trash / Recycle Bin).
+- **Send to…** on finished rows: OCR → Compress, Extract (no text) → OCR, Split parts → Merge.
+
+### Bulk OCR
 
 - Add files or whole folders (scanned recursively), or drag and drop them. Duplicates and non-PDFs are skipped.
 - **Pause / Resume** freezes each worker's whole process tree (ocrmypdf + tesseract), so CPU use drops to zero right away and work continues from the same point on resume. On macOS this is SIGSTOP to the worker's process group. On Windows each worker runs in its own Job Object and every process in it is suspended (`NtSuspendProcess`).
@@ -25,21 +46,61 @@ regular searchable PDF. With format **PDF/A**, that file is marked as failed.
 - Output options: next to the original with a suffix, into a folder (keeping subfolders), or replace the original (the original goes to the Trash / Recycle Bin). File-exists policy: keep both, overwrite, or skip.
 - Keeps the computer awake while processing (`caffeinate` / `SetThreadExecutionState`). Asks before quitting while work is running.
 
+### Merge
+
+- **Single merge**: everything added goes into one ordered list. Drag to reorder, move up/down, sort A→Z, reverse, remove; page counts per file and in total. Saves as `Merged.pdf` next to the first file, or wherever you choose with **Save as…**.
+- **Bulk merge**: one merged PDF per added folder (or per subfolder), named after the folder. The groups run in parallel through the queue.
+- Files are ordered naturally (`file2` before `file10`) or by date modified.
+- A bookmark per file, with each file's own bookmarks nested under it. Optional blank page after odd-length files for duplex printing. Form fields with clashing names are renamed so both stay usable.
+- An encrypted or broken source fails its merge and names the file.
+
+### Split
+
+- Every N pages, by page ranges (`1-3, 4-10, 11-`, `odd`, `even`, `last`; one range extracts pages), each page separately, or at each top-level bookmark.
+- Ranges are checked as you type. Ranges past the end of a file are clamped or left out, with a warning.
+- File names from a template: `{name}`, `{n}` (zero-padded), `{start}`, `{end}`, `{title}`, made safe on both Windows and macOS. Optionally, each file's parts go into a folder named after it.
+- Parts keep the document info, form fields and working internal links. Signed PDFs are split with a warning: the original is never changed.
+
+### Compress
+
+- Presets: **Lossless** (structure only), **Balanced** (images to 150 dpi, JPEG 75), **Strong** (100 dpi, JPEG 60), or **Custom**.
+- Images are downsampled based on how large they are drawn on the page. Photos are recompressed as JPEG and flat-colour images go through pngquant, and an image is replaced only if the result is smaller. Images with transparency, CMYK, JBIG2, CCITT or JPEG 2000 are left alone.
+- Lossless clean-up on every preset: duplicate images merged, unused resources and thumbnails dropped, object streams, and JPEGs wrapped in Flate (often 10–30% on scans).
+- **Never makes a file bigger**: if it can't save at least 2%, the file is skipped and the original stays exactly as it is.
+- Shows `Before → After (−43%)` per file and the total saved. Signed PDFs are skipped unless you allow it.
+
+### Extract text
+
+- One UTF-8 `.txt` per PDF, next to it or in a folder. **Fast** reading order (pdfium) or **Keep layout** for columns and tables (pdfminer).
+- Page separators (page break, `--- Page N ---`, blank line or none), LF or CRLF line endings, and joining words hyphenated across lines.
+- Scanned PDFs without text are skipped with a **Send to Bulk OCR** button. Partly scanned files report how many pages had no text.
+
 ## Architecture
 
 ```
-src/                         React UI (virtualized list, handles thousands of rows)
-src-tauri/src/engine.rs      Queue state machine, scheduler, worker supervision, persistence
-src-tauri/src/output.rs      Output path planning + atomic commit (unit tested)
-src-tauri/src/proc.rs        Process-tree suspend/resume/kill (process groups / Job Objects), keep-awake
-src-tauri/src/runtime.rs     Locates the bundled runtime and builds its environment
-src-tauri/resources/worker/  Python worker: runs one ocrmypdf job, emits JSON-line events
-src-tauri/resources/runtime/ (generated, per OS) Python + ocrmypdf, tesseract, pngquant
+src/components/QueueTool.tsx       The shared queue screen (toolbar, virtualized list, settings panel)
+src/tools/<tool>/                  Each tool's screen, columns and settings panel
+src-tauri/src/tool.rs              The `Tool` trait: settings, output plan, worker spec, exit mapping
+src-tauri/src/tools/*.rs           One `Tool` per tool (ocr, extract, compress, split, merge)
+src-tauri/src/engine.rs            Generic queue state machine, worker supervision, persistence
+src-tauri/src/engines.rs           The registry of tool engines that the Tauri commands route to
+src-tauri/src/shared.rs            CPU budget shared by all engines, keep-awake
+src-tauri/src/output.rs            Output planning + all-or-nothing commit (unit tested)
+src-tauri/src/groups.rs            Merge groups (single list / per folder), natural sort
+src-tauri/src/proc.rs              Process-tree suspend/resume/kill (process groups / Job Objects)
+src-tauri/src/runtime.rs           Locates the bundled runtime and builds its environment
+src-tauri/resources/worker/        Python worker: bpt_worker.py runs one job of bpt_ops/<tool>.py,
+                                   emitting JSON-line events
+src-tauri/resources/runtime/       (generated, per OS) Python + ocrmypdf, pikepdf, pypdfium2,
+                                   Pillow, pdfminer.six; tesseract, pngquant
 ```
 
-There is one worker process per file, so a crash, leak or hang only affects that file.
-Parallelism is "files at once × threads per file". The defaults follow ocrmypdf's
-advice of about √cores × √cores.
+A tool is a Python op module, a Rust `Tool` impl and a settings panel. The
+engine gives it pause/resume, stall timeout, retries, crash-safe output,
+persistence and keep-awake. There is one worker process per file (or per merge),
+so a crash, leak or hang only affects that file. For OCR, parallelism is "files
+at once × threads per file". The defaults follow ocrmypdf's advice of about
+√cores × √cores.
 
 ## Development
 
@@ -89,12 +150,15 @@ dev-only mock backend (`src/dev/mockBackend.ts`) fakes the engine.
 cd src-tauri && cargo test
 ```
 
-This runs unit tests for output planning, plus end-to-end queue tests (`tests/queue.rs`) that run real ocrmypdf workers:
-happy path, pause (asserts every process in the group is in state `T`, and that progress and
-time freeze), resume, stop → requeue, cancel, encrypted/corrupt/already-OCRed/vanished inputs,
-a missing language pausing the queue, persistence across a restart, and reaping workers
-left stopped by a crash (Unix). On Windows the pause test checks that every thread of
-each worker is in the `Suspended` state.
+This runs the unit tests, then end-to-end tests that run real workers on the
+bundled runtime:
+
+- `tests/queue.rs`: the engine with OCR. Happy path, pause (every process in the group is stopped, and progress and time freeze), resume, stop → requeue, cancel, bad inputs, a missing language pausing the queue, persistence, reaping workers left by a crash, and two engines sharing the CPU budget.
+- `tests/extract.rs`, `tests/compress.rs`, `tests/split.rs`, `tests/merge.rs`: each tool's modes and options, with edge cases such as encrypted, corrupt and signed inputs, Hindi/Gujarati text, SSIM checks on compressed pages, a 500-page per-page split, crash cleanup and persisted merge groups.
+- `tests/migration.rs`: launching with a v0.1.1 queue file.
+
+Test PDFs are generated as the tests run by `tests/fixtures/make_fixtures.py`.
+`scripts/compress-bench.py` compares compression on a folder of your own PDFs (not run in CI).
 
 ## Building the installers
 
@@ -122,6 +186,16 @@ them to a GitHub release.
 
 - **Signing/notarization**: the bundled binaries are only ad-hoc signed. For a notarized build, sign every Mach-O under `Contents/Resources/runtime` with your Developer ID and the hardened runtime before signing the app. Python extension modules may need `com.apple.security.cs.disable-library-validation`.
 - **Windows signing**: the `.exe` is unsigned, so SmartScreen shows "Windows protected your PC" until it is signed with a code-signing certificate (`bundle.windows.certificateThumbprint` or `signCommand`).
-- **Licenses**: ocrmypdf is MPL-2.0, Tesseract is Apache-2.0, pdfium (via pypdfium2) is BSD/Apache, and pngquant is GPL-3.0. Include their notices. No AGPL components are shipped.
+- **Licenses**: include the notices of what ships in the runtime. No AGPL components are shipped.
+
+  | Component | License | Used by |
+  |---|---|---|
+  | ocrmypdf | MPL-2.0 | Bulk OCR |
+  | Tesseract | Apache-2.0 | Bulk OCR |
+  | pikepdf (qpdf) | MPL-2.0 (qpdf: Apache-2.0) | Merge, Split, Compress, OCR |
+  | pypdfium2 (pdfium) | BSD-3-Clause / Apache-2.0 | Extract text, page counts, OCR |
+  | pdfminer.six | MIT | Extract text (Keep layout) |
+  | Pillow | MIT-CMU (HPND) | Compress |
+  | pngquant | GPL-3.0 | Compress |
 - **Architecture**: the runtime is built for the build machine's architecture: arm64 on macOS, x64 on Windows. Intel Macs and Windows on ARM need their own builds.
 - **Icons**: still the Tauri defaults (`src-tauri/icons`).
