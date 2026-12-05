@@ -60,6 +60,15 @@ pub struct Job {
     /// Merge only: every source, in order. Empty for one-file jobs.
     #[serde(default)]
     pub inputs: Vec<PathBuf>,
+    /// Merge only: the group's name (its folder's name, or "Merged").
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Merge only: the folder the group was made from (bulk merge).
+    #[serde(default)]
+    pub group_dir: Option<PathBuf>,
+    /// An output path the user chose for this job (Merge's Save dialog).
+    #[serde(default)]
+    pub target: Option<PathBuf>,
     /// Directory the file was added relative to; used to mirror folder
     /// structure when writing into an output folder.
     pub base_dir: PathBuf,
@@ -98,6 +107,9 @@ impl Job {
             id,
             input,
             inputs: Vec::new(),
+            name: None,
+            group_dir: None,
+            target: None,
             base_dir,
             size_bytes,
             status: JobStatus::Queued,

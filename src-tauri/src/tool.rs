@@ -176,6 +176,17 @@ pub enum ExitOutcome {
     Fatal { message: String },
 }
 
+/// How `add_paths` groups files (Merge).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Grouping {
+    /// One group per added folder, instead of one list for everything.
+    pub per_folder: bool,
+    /// With `per_folder`: one group per folder that directly holds files.
+    pub leaf_folders: bool,
+    /// Order files by modification time instead of by name.
+    pub by_modified: bool,
+}
+
 pub trait Tool: Send + Sync + 'static {
     /// Stable id: event namespace, state file name, command argument.
     const ID: &'static str;
@@ -230,6 +241,12 @@ pub trait Tool: Send + Sync + 'static {
     /// Scheduler units (CPU threads) one running file uses.
     fn cpu_weight(_s: &Self::Settings) -> u32 {
         1
+    }
+
+    /// How added files become jobs: one per file (`None`), or ordered groups
+    /// (Merge).
+    fn grouping(_s: &Self::Settings) -> Option<Grouping> {
+        None
     }
 
     /// After a successful run, before commit: settle outputs that could only

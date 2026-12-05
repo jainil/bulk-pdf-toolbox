@@ -112,6 +112,59 @@ fn desired_path(job: &Job, s: &OutputSettings, rules: &OutputRules) -> Result<Pa
     }
 }
 
+/// `desired`, or where it may go under the conflict policy.
+fn free_path(
+    job: &Job,
+    desired: PathBuf,
+    conflict: ConflictPolicy,
+    ext: &str,
+    taken: &HashSet<PathBuf>,
+) -> Result<PathBuf, PlanError> {
+    let busy = |p: &Path| taken.contains(p) || p.exists() || *p == job.input;
+    if !busy(&desired) {
+        return Ok(desired);
+    }
+    match conflict {
+        ConflictPolicy::Overwrite if !taken.contains(&desired) && desired != job.input => {
+            Ok(desired)
+        }
+        ConflictPolicy::Skip if !taken.contains(&desired) => Err(PlanError::Exists(desired)),
+        _ => {
+            let stem = stem_of(&desired);
+            (1..10_000)
+                .map(|n| desired.with_file_name(format!("{stem} ({n}).{ext}")))
+                .find(|p| !busy(p))
+                .ok_or_else(|| PlanError::Other("Could not find a free output name".into()))
+        }
+    }
+}
+
+/// Plan one output file at a path the tool chose (Merge), under the
+/// conflict policy.
+pub fn plan_file(
+    job: &Job,
+    desired: PathBuf,
+    conflict: ConflictPolicy,
+    taken: &HashSet<PathBuf>,
+) -> Result<OutputPlan, PlanError> {
+    let ext = desired
+        .extension()
+        .map(|e| e.to_string_lossy().to_string())
+        .unwrap_or_else(|| "pdf".into());
+    let final_path = free_path(job, desired, conflict, &ext, taken)?;
+    Ok(OutputPlan {
+        artifacts: vec![Artifact {
+            partial_path: partial_for(&final_path, job.id, &ext),
+            final_path: final_path.clone(),
+            optional: false,
+        }],
+        partial_dir: None,
+        output: final_path,
+        set_folder: None,
+        replace_original: false,
+    })
+}
+
 /// Plan a single output file (plus an optional `.txt` sidecar).
 ///
 /// `taken` contains outputs reserved by jobs currently running, so two inputs
@@ -130,32 +183,7 @@ pub fn plan(
     let final_path = if replace_original {
         desired
     } else {
-        let busy = |p: &Path| taken.contains(p) || p.exists() || *p == job.input;
-        if !busy(&desired) {
-            desired
-        } else {
-            match s.conflict {
-                ConflictPolicy::Overwrite if !taken.contains(&desired) && desired != job.input => {
-                    desired
-                }
-                ConflictPolicy::Skip if !taken.contains(&desired) => {
-                    return Err(PlanError::Exists(desired));
-                }
-                _ => {
-                    let stem = desired
-                        .file_stem()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .to_string();
-                    (1..10_000)
-                        .map(|n| desired.with_file_name(format!("{stem} ({n}).{ext}")))
-                        .find(|p| !busy(p))
-                        .ok_or_else(|| {
-                            PlanError::Other("Could not find a free output name".into())
-                        })?
-                }
-            }
-        }
+        free_path(job, desired, s.conflict, ext, taken)?
     };
 
     let mut artifacts = vec![Artifact {

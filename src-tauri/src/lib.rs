@@ -1,6 +1,8 @@
 pub mod engine;
 pub mod engines;
+pub mod groups;
 pub mod model;
+pub mod natord;
 pub mod output;
 pub mod proc;
 pub mod runtime;
@@ -21,6 +23,7 @@ use serde_json::Value;
 use shared::Shared;
 use tools::compress::Compress;
 use tools::extract::Extract;
+use tools::merge::Merge;
 use tools::ocr::Ocr;
 use tools::split::Split;
 
@@ -68,6 +71,43 @@ async fn add_paths(
     tauri::async_runtime::spawn_blocking(move || engine.add_paths(paths))
         .await
         .map_err(|e| e.to_string())
+}
+
+/// Merge: reorder or drop a group's files.
+#[tauri::command]
+fn merge_reorder(engines: Engs, group_id: u64, inputs: Vec<PathBuf>) -> Result<(), String> {
+    engines.get("merge")?.set_inputs(group_id, inputs)
+}
+
+/// Merge: move files to another group (`to_group` null: a new one).
+#[tauri::command]
+fn merge_move(
+    engines: Engs,
+    from_group: u64,
+    to_group: Option<u64>,
+    paths: Vec<PathBuf>,
+) -> Result<(), String> {
+    engines
+        .get("merge")?
+        .move_inputs(from_group, to_group, paths)
+}
+
+/// Merge: a group's output path from the Save dialog (null: default name).
+#[tauri::command]
+fn merge_set_output(engines: Engs, group_id: u64, path: Option<PathBuf>) -> Result<(), String> {
+    engines.get("merge")?.set_target(group_id, path)
+}
+
+/// Page counts of PDFs (null where unreadable), for Merge's file list.
+#[tauri::command]
+async fn page_counts(
+    rt: State<'_, AppRuntime>,
+    paths: Vec<PathBuf>,
+) -> Result<Vec<Option<u32>>, String> {
+    let rt = rt.0.clone()?;
+    tauri::async_runtime::spawn_blocking(move || rt.page_counts(&paths))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Split: check a page-range list as the user types (syntax only).
@@ -176,7 +216,8 @@ pub fn run() {
             engines.add::<Ocr>(TauriSink(app.handle().clone()), dir.clone(), rt.clone());
             engines.add::<Extract>(TauriSink(app.handle().clone()), dir.clone(), rt.clone());
             engines.add::<Compress>(TauriSink(app.handle().clone()), dir.clone(), rt.clone());
-            engines.add::<Split>(TauriSink(app.handle().clone()), dir, rt.clone());
+            engines.add::<Split>(TauriSink(app.handle().clone()), dir.clone(), rt.clone());
+            engines.add::<Merge>(TauriSink(app.handle().clone()), dir, rt.clone());
             app.manage(engines);
             app.manage(AppRuntime(rt));
             Ok(())
@@ -195,6 +236,10 @@ pub fn run() {
             add_paths,
             set_settings,
             validate_ranges,
+            merge_reorder,
+            merge_move,
+            merge_set_output,
+            page_counts,
             start,
             pause,
             stop,

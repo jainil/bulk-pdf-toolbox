@@ -138,7 +138,47 @@ fn build_env(root: &Path) -> Vec<(OsString, OsString)> {
     ]
 }
 
+/// Prints a JSON list of page counts (null where unreadable) for the JSON
+/// list of paths on stdin.
+const PAGE_COUNTS_PY: &str = r#"
+import json, sys
+import pypdfium2 as pdfium
+out = []
+for p in json.load(sys.stdin):
+    try:
+        d = pdfium.PdfDocument(p); out.append(len(d)); d.close()
+    except Exception:
+        out.append(None)
+print(json.dumps(out))
+"#;
+
 impl Runtime {
+    /// Page counts of PDFs (None where unreadable), in one Python run.
+    pub fn page_counts(&self, paths: &[PathBuf]) -> Result<Vec<Option<u32>>, String> {
+        use std::io::Write;
+        use std::process::Stdio;
+        if paths.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut child = self
+            .std_command(&self.python)
+            .args(["-I", "-c", PAGE_COUNTS_PY])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        let input = serde_json::to_vec(paths).map_err(|e| e.to_string())?;
+        child
+            .stdin
+            .take()
+            .ok_or("no stdin")?
+            .write_all(&input)
+            .map_err(|e| e.to_string())?;
+        let out = child.wait_with_output().map_err(|e| e.to_string())?;
+        serde_json::from_slice(&out.stdout).map_err(|e| format!("page count failed: {e}"))
+    }
+
     pub fn from_dirs(root: &Path, worker_dir: &Path) -> Self {
         let root = dunce::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
         Runtime {

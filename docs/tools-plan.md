@@ -384,14 +384,14 @@ N PDFs in → 1 PDF out. The UI model differs most here: order matters, and a jo
 is a **group**.
 
 **Model (D2)**
-- [ ] **7.1** A merge job = an ordered group (`job.inputs`). Two ways to make
+- [x] **7.1** A merge job = an ordered group (`job.inputs`). Two ways to make
       groups:
   - **Single merge** (the common case): everything added goes into one group in
     an editable list. Output via a Save dialog.
   - **Bulk merge** (the "bulk" in the app's name): "One merged file per folder".
     Each added folder, or optionally each leaf subfolder, becomes a group named
     after the folder. Many groups run in parallel through the normal queue.
-- [ ] **7.2** Ordering: natural sort by name (`file2` < `file10`), which is the
+- [x] **7.2** Ordering: natural sort by name (`file2` < `file10`), which is the
       default, and needs a Rust `natord`-style compare with unit tests. Also by
       modified date, and manual drag-to-reorder in single-merge mode. Move
       up/down, and Reverse.
@@ -415,10 +415,10 @@ is a **group**.
       accordingly.
 
 **Rust**
-- [ ] **7.9** `add_paths` for Merge builds groups instead of one job per file.
+- [x] **7.9** `add_paths` for Merge builds groups instead of one job per file.
       New commands `merge_reorder(groupId, ids)`, `merge_move(fromGroup, toGroup,
       ids)` and `merge_set_output(groupId, path)`.
-- [ ] **7.10** Output: single merge → an explicit path, or by default
+- [x] **7.10** Output: single merge → an explicit path, or by default
       `Merged.pdf` next to the first file. Bulk → `<folder name>.pdf` next to the
       folder, or into the output folder. The conflict policy is unchanged.
 - [ ] **7.11** Persisted groups must survive a restart, including manual order.

@@ -25,12 +25,13 @@ use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::sync::Notify;
 
+use crate::groups;
 use crate::model::{ErrorKind, Job, JobStatus, ToolSettings};
 use crate::output::{OutputPlan, PlanError};
 use crate::proc;
 use crate::runtime::Runtime;
 use crate::shared::Shared;
-use crate::tool::{ExitOutcome, Tool, WorkerExit};
+use crate::tool::{ExitOutcome, Grouping, Tool, WorkerExit};
 
 const LOG_CAP: usize = 400;
 const FLUSH_EVERY: Duration = Duration::from_millis(150);
@@ -361,7 +362,8 @@ impl<T: Tool> Engine<T> {
 
     /// Scan files/folders (recursively) and enqueue every PDF not already queued.
     pub fn add_paths(&self, paths: Vec<PathBuf>) -> AddResult {
-        let mut found: Vec<(PathBuf, PathBuf)> = Vec::new();
+        // (file, base, added folder it came from)
+        let mut found: Vec<(PathBuf, PathBuf, Option<PathBuf>)> = Vec::new();
         let mut ignored = 0;
         for p in paths {
             if p.is_dir() {
@@ -378,13 +380,13 @@ impl<T: Tool> Engine<T> {
                 {
                     let Ok(e) = e else { continue };
                     if e.file_type().is_file() && T::accepts(e.path()) {
-                        found.push((e.into_path(), base.clone()));
+                        found.push((e.into_path(), base.clone(), Some(p.clone())));
                     }
                 }
             } else if p.is_file() {
                 if T::accepts(&p) {
                     let base = p.parent().map(Path::to_path_buf).unwrap_or_default();
-                    found.push((p, base));
+                    found.push((p, base, None));
                 } else {
                     ignored += 1;
                 }
@@ -392,24 +394,47 @@ impl<T: Tool> Engine<T> {
         }
 
         // Validate outside the lock: this touches disk for every file.
-        let candidates: Vec<(PathBuf, PathBuf, u64)> = found
+        let candidates: Vec<(PathBuf, PathBuf, u64, Option<PathBuf>)> = found
             .into_iter()
-            .filter_map(|(path, base)| {
+            .filter_map(|(path, base, root)| {
                 let path = dunce::canonicalize(&path).unwrap_or(path);
                 let base = dunce::canonicalize(&base).unwrap_or(base);
+                let root = root.map(|r| dunce::canonicalize(&r).unwrap_or(r));
                 if !T::sniff(&path) {
                     ignored += 1;
                     return None;
                 }
                 let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-                Some((path, base, size))
+                Some((path, base, size, root))
             })
             .collect();
 
         let mut g = self.lock();
+        if let Some(rule) = T::grouping(&g.settings.tool) {
+            let found = candidates
+                .into_iter()
+                .map(|(path, base, size, root)| groups::Found {
+                    path,
+                    base,
+                    root,
+                    size,
+                })
+                .collect();
+            let (added, duplicates) = add_groups(&mut g, groups::make_groups(found, rule), rule);
+            if added > 0 {
+                g.dirty = true;
+            }
+            drop(g);
+            self.notify.notify_one();
+            return AddResult {
+                added,
+                duplicates,
+                ignored,
+            };
+        }
         let mut existing: HashSet<PathBuf> = g.jobs.values().map(|j| j.input.clone()).collect();
         let (mut added, mut duplicates) = (0, 0);
-        for (path, base, size) in candidates {
+        for (path, base, size, _) in candidates {
             if !existing.insert(path.clone()) {
                 duplicates += 1;
                 continue;
@@ -430,6 +455,78 @@ impl<T: Tool> Engine<T> {
             duplicates,
             ignored,
         }
+    }
+
+    /// Merge: reorder or drop files of a group (not while it runs). `inputs`
+    /// must come from the group; an emptied group is removed.
+    pub fn set_inputs(&self, id: u64, inputs: Vec<PathBuf>) -> Result<(), String> {
+        let mut g = self.lock();
+        let j = editable(&mut g, id)?;
+        if let Some(p) = inputs.iter().find(|p| !j.inputs.contains(p)) {
+            return Err(format!("{} isn't in this group", p.display()));
+        }
+        let mut seen = HashSet::new();
+        let inputs: Vec<PathBuf> = inputs
+            .into_iter()
+            .filter(|p| seen.insert(p.clone()))
+            .collect();
+        set_group_files(&mut g, id, inputs);
+        Ok(())
+    }
+
+    /// Merge: move files from one group to another (None: a new group).
+    pub fn move_inputs(
+        &self,
+        from: u64,
+        to: Option<u64>,
+        paths: Vec<PathBuf>,
+    ) -> Result<(), String> {
+        let mut g = self.lock();
+        let src = editable(&mut g, from)?;
+        let moving: Vec<PathBuf> = src
+            .inputs
+            .iter()
+            .filter(|p| paths.contains(p))
+            .cloned()
+            .collect();
+        if moving.is_empty() {
+            return Ok(());
+        }
+        let rest: Vec<PathBuf> = src
+            .inputs
+            .iter()
+            .filter(|p| !paths.contains(p))
+            .cloned()
+            .collect();
+        match to {
+            Some(t) => {
+                let dst = editable(&mut g, t)?;
+                let mut files = dst.inputs.clone();
+                files.extend(moving.into_iter().filter(|p| !dst.inputs.contains(p)));
+                set_group_files(&mut g, t, files);
+            }
+            None => {
+                let base = g.jobs[&from].base_dir.clone();
+                let id = g.next_id;
+                g.next_id += 1;
+                let mut j = Job::new(id, moving[0].clone(), base, 0);
+                j.name = Some(groups::SINGLE_NAME.into());
+                g.jobs.insert(id, j);
+                set_group_files(&mut g, id, moving);
+            }
+        }
+        set_group_files(&mut g, from, rest);
+        Ok(())
+    }
+
+    /// Merge: where a group's output goes (None: the default name).
+    pub fn set_target(&self, id: u64, target: Option<PathBuf>) -> Result<(), String> {
+        let mut g = self.lock();
+        let j = editable(&mut g, id)?;
+        j.target = target;
+        g.changed.insert(id);
+        g.dirty = true;
+        Ok(())
     }
 
     pub fn start(&self) -> Result<(), String> {
@@ -1118,6 +1215,95 @@ impl<T: Tool> Engine<T> {
 
 /// The tool-independent face of an [`Engine`], so the app can keep every
 /// tool's engine in one map and route commands by tool id.
+/// A queued (or finished, not running) group for editing.
+fn editable<T: Tool>(g: &mut Inner<T>, id: u64) -> Result<&mut Job, String> {
+    let j = g.jobs.get_mut(&id).ok_or("No such group")?;
+    if j.status.is_active() {
+        return Err("Can't change a group while it is being merged".into());
+    }
+    Ok(j)
+}
+
+/// Replace a group's files (an empty group is removed), refreshing its
+/// representative input and total size; a finished group is queued again.
+fn set_group_files<T: Tool>(g: &mut Inner<T>, id: u64, files: Vec<PathBuf>) {
+    if files.is_empty() {
+        g.jobs.shift_remove(&id);
+        g.logs.remove(&id);
+        g.changed.remove(&id);
+        g.removed.push(id);
+        g.dirty = true;
+        return;
+    }
+    let Some(j) = g.jobs.get_mut(&id) else { return };
+    j.size_bytes = files
+        .iter()
+        .map(|p| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0))
+        .sum();
+    j.input = files[0].clone();
+    j.inputs = files;
+    if j.status.is_finished() {
+        j.reset_to_queued();
+    }
+    g.changed.insert(id);
+    g.dirty = true;
+}
+
+/// Add Merge groups: in single-merge mode files join the open (queued)
+/// group; in bulk mode each folder is a new group. Returns (files added,
+/// duplicates).
+fn add_groups<T: Tool>(
+    g: &mut Inner<T>,
+    new: Vec<groups::NewGroup>,
+    rule: Grouping,
+) -> (usize, usize) {
+    let (mut added, mut duplicates) = (0, 0);
+    for ng in new {
+        let open = (!rule.per_folder)
+            .then(|| {
+                g.jobs
+                    .values()
+                    .rev()
+                    .find(|j| j.status == JobStatus::Queued && !j.inputs.is_empty())
+                    .map(|j| j.id)
+            })
+            .flatten();
+        if let Some(id) = open {
+            let mut files = g.jobs[&id].inputs.clone();
+            for (p, _) in ng.files {
+                if files.contains(&p) {
+                    duplicates += 1;
+                } else {
+                    files.push(p);
+                    added += 1;
+                }
+            }
+            set_group_files(g, id, files);
+            continue;
+        }
+        let files: Vec<PathBuf> = ng.files.iter().map(|(p, _)| p.clone()).collect();
+        if g.jobs.values().any(|j| j.inputs == files) {
+            duplicates += files.len();
+            continue;
+        }
+        let id = g.next_id;
+        g.next_id += 1;
+        let mut j = Job::new(
+            id,
+            files[0].clone(),
+            ng.base,
+            ng.files.iter().map(|f| f.1).sum(),
+        );
+        j.inputs = files;
+        j.name = Some(ng.name);
+        j.group_dir = ng.group_dir;
+        added += j.inputs.len();
+        g.jobs.insert(id, j);
+        g.changed.insert(id);
+    }
+    (added, duplicates)
+}
+
 pub trait QueueControl: Send + Sync {
     fn tool_id(&self) -> &'static str;
     fn start(&self) -> Result<(), String>;
@@ -1133,6 +1319,10 @@ pub trait QueueControl: Send + Sync {
     fn snapshot(&self) -> Value;
     fn job_log(&self, id: u64) -> Vec<String>;
     fn add_paths(&self, paths: Vec<PathBuf>) -> AddResult;
+    /// Merge groups; see [`Engine::set_inputs`].
+    fn set_inputs(&self, id: u64, inputs: Vec<PathBuf>) -> Result<(), String>;
+    fn move_inputs(&self, from: u64, to: Option<u64>, paths: Vec<PathBuf>) -> Result<(), String>;
+    fn set_target(&self, id: u64, target: Option<PathBuf>) -> Result<(), String>;
     /// Replace the settings with the UI's JSON; missing keys take defaults.
     fn set_settings_json(&self, settings: Value) -> Result<(), String>;
     fn is_busy(&self) -> bool;
@@ -1178,6 +1368,15 @@ impl<T: Tool> QueueControl for Engine<T> {
     }
     fn add_paths(&self, paths: Vec<PathBuf>) -> AddResult {
         Engine::add_paths(self, paths)
+    }
+    fn set_inputs(&self, id: u64, inputs: Vec<PathBuf>) -> Result<(), String> {
+        Engine::set_inputs(self, id, inputs)
+    }
+    fn move_inputs(&self, from: u64, to: Option<u64>, paths: Vec<PathBuf>) -> Result<(), String> {
+        Engine::move_inputs(self, from, to, paths)
+    }
+    fn set_target(&self, id: u64, target: Option<PathBuf>) -> Result<(), String> {
+        Engine::set_target(self, id, target)
     }
     fn set_settings_json(&self, settings: Value) -> Result<(), String> {
         let mut base = serde_json::to_value(T::default_settings()).unwrap_or_default();
