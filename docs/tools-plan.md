@@ -1,6 +1,8 @@
 # Plan: Merge, Split, Compress and Extract text
 
-Status: draft · 2026-12-05
+Status: Phases 0–8 and 9.1 done on `all-tools` (2026-12-05). Waiting on user
+action: 9.2 (secrets), 9.3 (manual pass), the tag and push in 9.4, and the
+Windows CI run (1.20). Left for later: the v2 items 6.5, 6.6 and 7.8.
 
 ## Summary
 
@@ -481,6 +483,8 @@ is a **group**.
       relaunching, and upgrading over an installed v0.1.1.
 - [ ] **9.4** Bump the version to **v0.2.0** in `tauri.conf.json`, `Cargo.toml`
       and `package.json`. Tag `v0.2.0` and push.
+      *Status: version bumped to 0.2.0 (commit on `all-tools`). Still to do:
+      tag `v0.2.0` and push, after 9.2 and 9.3.*
 
 ---
 
