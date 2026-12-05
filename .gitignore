@@ -25,3 +25,6 @@ dist-ssr
 
 # Generated OCR runtime (scripts/bundle-runtime-*.sh)
 src-tauri/resources/runtime/
+
+__pycache__/
+*.pyc

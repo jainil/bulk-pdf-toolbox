@@ -93,6 +93,10 @@ pub fn kill_tree(pid: u32) {
 /// Only needed on Unix: on Windows the kill-on-close job already took the
 /// whole tree down when the previous app process died.
 pub fn reap_stale_worker(pgid: u32) {
+    // 0 is "no pid recorded"; as a group id it would mean our own group.
+    if pgid == 0 {
+        return;
+    }
     #[cfg(unix)]
     {
         let Ok(out) = std::process::Command::new("ps")
@@ -101,7 +105,9 @@ pub fn reap_stale_worker(pgid: u32) {
         else {
             return;
         };
-        if String::from_utf8_lossy(&out.stdout).contains("bpt_ocr_worker.py") {
+        let cmd = String::from_utf8_lossy(&out.stdout);
+        // bpt_ocr_worker.py: workers of v0.1, left behind by an update.
+        if cmd.contains("bpt_worker.py") || cmd.contains("bpt_ocr_worker.py") {
             kill_tree(pgid);
         }
     }
@@ -138,13 +144,14 @@ impl KeepAwake {
         {
             if on && self.stop.is_none() {
                 let (tx, rx) = std::sync::mpsc::channel::<()>();
-                let spawned = std::thread::Builder::new()
-                    .name("keep-awake".into())
-                    .spawn(move || {
-                        win::keep_awake(true);
-                        let _ = rx.recv();
-                        win::keep_awake(false);
-                    });
+                let spawned =
+                    std::thread::Builder::new()
+                        .name("keep-awake".into())
+                        .spawn(move || {
+                            win::keep_awake(true);
+                            let _ = rx.recv();
+                            win::keep_awake(false);
+                        });
                 if spawned.is_ok() {
                     self.stop = Some(tx);
                 }

@@ -21,14 +21,17 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::sync::Notify;
 
-use crate::model::{ErrorKind, Job, JobStatus, Settings};
-use crate::output::{self, OutputPlan, PlanError};
-use crate::proc::{self, KeepAwake};
-use crate::runtime::OcrRuntime;
+use crate::groups;
+use crate::model::{ErrorKind, Job, JobStatus, ToolSettings};
+use crate::output::{OutputPlan, PlanError};
+use crate::proc;
+use crate::runtime::Runtime;
+use crate::shared::Shared;
+use crate::tool::{ExitOutcome, Grouping, Tool, WorkerExit};
 
 const LOG_CAP: usize = 400;
 const FLUSH_EVERY: Duration = Duration::from_millis(150);
@@ -52,21 +55,27 @@ enum KillReason {
 
 struct Proc {
     pid: u32,
+    /// Scheduler units held while the worker runs.
+    units: u32,
     plan: OutputPlan,
     kill: Option<KillReason>,
     /// `job.active_ms` at the last sign of life from the worker.
     last_activity_ms: u64,
     suspended: bool,
     done: Option<(i32, String)>,
+    /// `extra` of the worker's `done` event.
+    done_extra: Option<Value>,
+    /// Paths from the worker's `artifact` events.
+    artifacts: Vec<PathBuf>,
     last_errors: VecDeque<String>,
 }
 
-struct Inner {
+struct Inner<T: Tool> {
     jobs: IndexMap<u64, Job>,
     logs: HashMap<u64, VecDeque<String>>,
     procs: HashMap<u64, Proc>,
     state: QueueState,
-    settings: Settings,
+    settings: ToolSettings<T::Settings>,
     next_id: u64,
     fatal: Option<String>,
     changed: HashSet<u64>,
@@ -74,38 +83,70 @@ struct Inner {
     meta_changed: bool,
     finished_pending: bool,
     dirty: bool,
-    keep_awake: KeepAwake,
     /// Set on app exit: never launch another worker after this.
     shutting_down: bool,
 }
 
 #[derive(Serialize, Deserialize)]
-struct Persisted {
+struct Persisted<S> {
     version: u32,
-    settings: Settings,
+    settings: S,
     jobs: Vec<Job>,
     next_id: u64,
     state: QueueState,
-    /// Workers alive at save time (pgid, partial output). If the app dies
-    /// while they are SIGSTOPped their own watchdog can't run, so the next
-    /// launch reaps them.
+    /// Workers alive at save time and their partial outputs. If the app
+    /// dies while they are SIGSTOPped their own watchdog can't run, so the
+    /// next launch reaps them and deletes what they were writing.
     #[serde(default)]
-    in_flight: Vec<(u32, PathBuf)>,
+    in_flight: Vec<InFlight>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+enum InFlight {
+    /// Partial files and/or partial folders (a Split's parts).
+    V2 { pid: u32, partials: Vec<PathBuf> },
+    /// v0.1: `[pgid, partial pdf]`; an OCR `.txt` sidecar may sit next to it.
+    V1(u32, PathBuf),
+}
+
+impl InFlight {
+    fn clean_up(&self) {
+        let remove = |p: &Path| {
+            let r = if p.is_dir() {
+                std::fs::remove_dir_all(p)
+            } else {
+                std::fs::remove_file(p)
+            };
+            let _ = r;
+        };
+        match self {
+            InFlight::V2 { pid, partials } => {
+                proc::reap_stale_worker(*pid);
+                partials.iter().for_each(|p| remove(p));
+            }
+            InFlight::V1(pid, partial) => {
+                proc::reap_stale_worker(*pid);
+                remove(partial);
+                remove(&partial.with_extension("txt"));
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Meta {
+pub struct Meta<S> {
     pub state: QueueState,
     pub fatal: Option<String>,
-    pub settings: Settings,
+    pub settings: S,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Snapshot {
+pub struct Snapshot<S> {
     #[serde(flatten)]
-    pub meta: Meta,
+    pub meta: Meta<S>,
     pub jobs: Vec<Job>,
 }
 
@@ -140,11 +181,12 @@ pub trait EventSink: Send + Sync + 'static {
     fn attention(&self) {}
 }
 
-pub struct Engine {
-    inner: Mutex<Inner>,
-    notify: Notify,
+pub struct Engine<T: Tool> {
+    inner: Mutex<Inner<T>>,
+    notify: Arc<Notify>,
+    shared: Shared,
     sink: Box<dyn EventSink>,
-    runtime: RwLock<Result<OcrRuntime, String>>,
+    runtime: RwLock<Result<Runtime, String>>,
     state_file: PathBuf,
 }
 
@@ -162,51 +204,29 @@ fn push_capped(q: &mut VecDeque<String>, line: String, cap: usize) {
     q.push_back(line);
 }
 
-/// Map ocrmypdf stage progress onto one overall 0..1 bar.
-fn stage_span(desc: &str) -> (f64, f64) {
-    match desc {
-        "Scanning contents" => (0.0, 0.08),
-        "OCR" | "Image processing" | "hOCR" => (0.08, 0.85),
-        "Grafting hOCR to PDF" => (0.85, 0.9),
-        _ => (0.9, 0.99),
+impl<T: Tool> Engine<T> {
+    /// An engine with its own (unshared) resources; tests and tools that
+    /// run alone.
+    pub fn new(sink: impl EventSink, dir: PathBuf, runtime: Result<Runtime, String>) -> Arc<Self> {
+        Self::with_shared(sink, dir, runtime, Shared::new())
     }
-}
 
-fn is_pdf(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
-        && !path
-            .file_name()
-            .is_some_and(|n| n.to_string_lossy().starts_with('.'))
-        && !output::is_partial_file(path)
-}
-
-fn has_pdf_magic(path: &Path) -> bool {
-    use std::io::Read;
-    let mut buf = [0u8; 1024];
-    let Ok(mut f) = std::fs::File::open(path) else {
-        return false;
-    };
-    let n = f.read(&mut buf).unwrap_or(0);
-    // The header may be preceded by junk; PDF readers accept it within 1 KB.
-    buf[..n].windows(5).any(|w| w == b"%PDF-")
-}
-
-impl Engine {
-    pub fn new(
+    pub fn with_shared(
         sink: impl EventSink,
         dir: PathBuf,
-        runtime: Result<OcrRuntime, String>,
+        runtime: Result<Runtime, String>,
+        shared: Shared,
     ) -> Arc<Self> {
         let _ = std::fs::create_dir_all(&dir);
-        let state_file = dir.join("ocr-queue.json");
+        // OCR's is still `ocr-queue.json`, so v0.1 queues survive the update.
+        let state_file = dir.join(format!("{}-queue.json", T::ID));
 
         let mut inner = Inner {
             jobs: IndexMap::new(),
             logs: HashMap::new(),
             procs: HashMap::new(),
             state: QueueState::Idle,
-            settings: Settings::default(),
+            settings: T::default_settings(),
             next_id: 1,
             fatal: None,
             changed: HashSet::new(),
@@ -214,20 +234,17 @@ impl Engine {
             meta_changed: true,
             finished_pending: false,
             dirty: false,
-            keep_awake: KeepAwake::default(),
             shutting_down: false,
         };
 
         if let Some(p) = std::fs::read(&state_file)
             .ok()
-            .and_then(|b| serde_json::from_slice::<Persisted>(&b).ok())
+            .and_then(|b| serde_json::from_slice::<Persisted<Value>>(&b).ok())
         {
-            for (pgid, partial) in &p.in_flight {
-                proc::reap_stale_worker(*pgid);
-                let _ = std::fs::remove_file(partial);
-                let _ = std::fs::remove_file(partial.with_extension("txt"));
+            for f in &p.in_flight {
+                f.clean_up();
             }
-            inner.settings = p.settings.sanitized();
+            inner.settings = load_settings::<T>(p.settings);
             inner.next_id = p.next_id.max(1);
             let mut pending = false;
             for mut j in p.jobs {
@@ -246,20 +263,28 @@ impl Engine {
             }
         }
 
+        let notify = Arc::new(Notify::new());
+        shared.scheduler.register(&notify);
         Arc::new(Engine {
             inner: Mutex::new(inner),
-            notify: Notify::new(),
+            notify,
+            shared,
             sink: Box::new(sink),
             runtime: RwLock::new(runtime),
             state_file,
         })
     }
 
-    fn lock(&self) -> MutexGuard<'_, Inner> {
+    /// This engine's key in shared ref-counts.
+    fn holder(&self) -> usize {
+        self as *const Self as usize
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Inner<T>> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub fn runtime(&self) -> Result<OcrRuntime, String> {
+    pub fn runtime(&self) -> Result<Runtime, String> {
         self.runtime
             .read()
             .unwrap_or_else(|e| e.into_inner())
@@ -299,7 +324,7 @@ impl Engine {
 
     // ------------------------------------------------------------ public API
 
-    pub fn snapshot(&self) -> Snapshot {
+    pub fn snapshot(&self) -> Snapshot<ToolSettings<T::Settings>> {
         let g = self.lock();
         Snapshot {
             meta: meta_of(&g),
@@ -324,7 +349,7 @@ impl Engine {
         !self.lock().procs.is_empty()
     }
 
-    pub fn set_settings(&self, s: Settings) {
+    pub fn set_settings(&self, s: ToolSettings<T::Settings>) {
         let mut g = self.lock();
         g.settings = s.sanitized();
         // No meta echo: the UI already holds these values and an echo would
@@ -337,7 +362,8 @@ impl Engine {
 
     /// Scan files/folders (recursively) and enqueue every PDF not already queued.
     pub fn add_paths(&self, paths: Vec<PathBuf>) -> AddResult {
-        let mut found: Vec<(PathBuf, PathBuf)> = Vec::new();
+        // (file, base, added folder it came from)
+        let mut found: Vec<(PathBuf, PathBuf, Option<PathBuf>)> = Vec::new();
         let mut ignored = 0;
         for p in paths {
             if p.is_dir() {
@@ -353,14 +379,14 @@ impl Engine {
                     })
                 {
                     let Ok(e) = e else { continue };
-                    if e.file_type().is_file() && is_pdf(e.path()) {
-                        found.push((e.into_path(), base.clone()));
+                    if e.file_type().is_file() && T::accepts(e.path()) {
+                        found.push((e.into_path(), base.clone(), Some(p.clone())));
                     }
                 }
             } else if p.is_file() {
-                if is_pdf(&p) {
+                if T::accepts(&p) {
                     let base = p.parent().map(Path::to_path_buf).unwrap_or_default();
-                    found.push((p, base));
+                    found.push((p, base, None));
                 } else {
                     ignored += 1;
                 }
@@ -368,24 +394,47 @@ impl Engine {
         }
 
         // Validate outside the lock: this touches disk for every file.
-        let candidates: Vec<(PathBuf, PathBuf, u64)> = found
+        let candidates: Vec<(PathBuf, PathBuf, u64, Option<PathBuf>)> = found
             .into_iter()
-            .filter_map(|(path, base)| {
+            .filter_map(|(path, base, root)| {
                 let path = dunce::canonicalize(&path).unwrap_or(path);
                 let base = dunce::canonicalize(&base).unwrap_or(base);
-                if !has_pdf_magic(&path) {
+                let root = root.map(|r| dunce::canonicalize(&r).unwrap_or(r));
+                if !T::sniff(&path) {
                     ignored += 1;
                     return None;
                 }
                 let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-                Some((path, base, size))
+                Some((path, base, size, root))
             })
             .collect();
 
         let mut g = self.lock();
+        if let Some(rule) = T::grouping(&g.settings.tool) {
+            let found = candidates
+                .into_iter()
+                .map(|(path, base, size, root)| groups::Found {
+                    path,
+                    base,
+                    root,
+                    size,
+                })
+                .collect();
+            let (added, duplicates) = add_groups(&mut g, groups::make_groups(found, rule), rule);
+            if added > 0 {
+                g.dirty = true;
+            }
+            drop(g);
+            self.notify.notify_one();
+            return AddResult {
+                added,
+                duplicates,
+                ignored,
+            };
+        }
         let mut existing: HashSet<PathBuf> = g.jobs.values().map(|j| j.input.clone()).collect();
         let (mut added, mut duplicates) = (0, 0);
-        for (path, base, size) in candidates {
+        for (path, base, size, _) in candidates {
             if !existing.insert(path.clone()) {
                 duplicates += 1;
                 continue;
@@ -406,6 +455,78 @@ impl Engine {
             duplicates,
             ignored,
         }
+    }
+
+    /// Merge: reorder or drop files of a group (not while it runs). `inputs`
+    /// must come from the group; an emptied group is removed.
+    pub fn set_inputs(&self, id: u64, inputs: Vec<PathBuf>) -> Result<(), String> {
+        let mut g = self.lock();
+        let j = editable(&mut g, id)?;
+        if let Some(p) = inputs.iter().find(|p| !j.inputs.contains(p)) {
+            return Err(format!("{} isn't in this group", p.display()));
+        }
+        let mut seen = HashSet::new();
+        let inputs: Vec<PathBuf> = inputs
+            .into_iter()
+            .filter(|p| seen.insert(p.clone()))
+            .collect();
+        set_group_files(&mut g, id, inputs);
+        Ok(())
+    }
+
+    /// Merge: move files from one group to another (None: a new group).
+    pub fn move_inputs(
+        &self,
+        from: u64,
+        to: Option<u64>,
+        paths: Vec<PathBuf>,
+    ) -> Result<(), String> {
+        let mut g = self.lock();
+        let src = editable(&mut g, from)?;
+        let moving: Vec<PathBuf> = src
+            .inputs
+            .iter()
+            .filter(|p| paths.contains(p))
+            .cloned()
+            .collect();
+        if moving.is_empty() {
+            return Ok(());
+        }
+        let rest: Vec<PathBuf> = src
+            .inputs
+            .iter()
+            .filter(|p| !paths.contains(p))
+            .cloned()
+            .collect();
+        match to {
+            Some(t) => {
+                let dst = editable(&mut g, t)?;
+                let mut files = dst.inputs.clone();
+                files.extend(moving.into_iter().filter(|p| !dst.inputs.contains(p)));
+                set_group_files(&mut g, t, files);
+            }
+            None => {
+                let base = g.jobs[&from].base_dir.clone();
+                let id = g.next_id;
+                g.next_id += 1;
+                let mut j = Job::new(id, moving[0].clone(), base, 0);
+                j.name = Some(groups::SINGLE_NAME.into());
+                g.jobs.insert(id, j);
+                set_group_files(&mut g, id, moving);
+            }
+        }
+        set_group_files(&mut g, from, rest);
+        Ok(())
+    }
+
+    /// Merge: where a group's output goes (None: the default name).
+    pub fn set_target(&self, id: u64, target: Option<PathBuf>) -> Result<(), String> {
+        let mut g = self.lock();
+        let j = editable(&mut g, id)?;
+        j.target = target;
+        g.changed.insert(id);
+        g.dirty = true;
+        Ok(())
     }
 
     pub fn start(&self) -> Result<(), String> {
@@ -442,7 +563,7 @@ impl Engine {
                 g.changed.insert(id);
             }
         }
-        g.keep_awake.set(false);
+        self.shared.keep_awake.set(self.holder(), false);
         g.meta_changed = true;
         g.dirty = true;
     }
@@ -455,7 +576,7 @@ impl Engine {
             p.kill = Some(KillReason::Requeue);
             proc::kill_tree(p.pid);
         }
-        g.keep_awake.set(false);
+        self.shared.keep_awake.set(self.holder(), false);
         g.meta_changed = true;
         g.dirty = true;
     }
@@ -488,8 +609,7 @@ impl Engine {
                 j.attempts = 0;
                 j.message = None;
                 j.error_kind = None;
-                j.output = None;
-                j.output_size = None;
+                j.clear_results();
                 g.changed.insert(*id);
             }
         }
@@ -560,13 +680,14 @@ impl Engine {
         for id in ids {
             let p = g.procs.remove(&id).unwrap();
             proc::kill_tree(p.pid);
+            self.shared.scheduler.release(p.units);
             p.plan.discard();
             if let Some(j) = g.jobs.get_mut(&id) {
                 j.reset_to_queued();
                 j.attempts = j.attempts.saturating_sub(1);
             }
         }
-        g.keep_awake.set(false);
+        self.shared.keep_awake.set(self.holder(), false);
         let data = persist_json(&g);
         drop(g);
         self.write_state(data);
@@ -589,7 +710,7 @@ impl Engine {
                 return;
             }
         };
-        while (g.procs.len() as u32) < g.settings.parallel_files {
+        while (g.procs.len() as u32) < g.settings.run.parallel_files {
             let Some(id) = g
                 .jobs
                 .values()
@@ -598,7 +719,14 @@ impl Engine {
             else {
                 break;
             };
-            self.launch(&mut g, &rt, id);
+            let weight = T::cpu_weight(&g.settings.tool);
+            let Some(units) = self.shared.scheduler.try_acquire(weight) else {
+                // Other tools hold the CPU; we are woken when it frees up.
+                break;
+            };
+            if !self.launch(&mut g, &rt, id, units) {
+                self.shared.scheduler.release(units);
+            }
             if g.state != QueueState::Running {
                 break;
             }
@@ -613,36 +741,38 @@ impl Engine {
             g.dirty = true;
         }
         let awake = g.state == QueueState::Running && !g.procs.is_empty();
-        g.keep_awake.set(awake);
+        self.shared.keep_awake.set(self.holder(), awake);
     }
 
-    fn launch(self: &Arc<Self>, g: &mut Inner, rt: &OcrRuntime, id: u64) {
+    /// Start a worker for job `id`. Returns false if the job finished
+    /// without one (missing input, output conflict...).
+    fn launch(self: &Arc<Self>, g: &mut Inner<T>, rt: &Runtime, id: u64, units: u32) -> bool {
         let job = g.jobs[&id].clone();
         g.changed.insert(id);
 
-        let finish = |g: &mut Inner, status: JobStatus, kind: Option<ErrorKind>, msg: String| {
+        let finish = |g: &mut Inner<T>, status: JobStatus, kind: Option<ErrorKind>, msg: String| {
             let j = g.jobs.get_mut(&id).unwrap();
             j.status = status;
             j.error_kind = kind;
             j.message = Some(msg);
             j.finished_at = Some(now_ms());
             g.dirty = true;
+            false
         };
 
-        if !job.input.is_file() {
-            return finish(
-                g,
-                JobStatus::Failed,
-                Some(ErrorKind::MissingInput),
-                "Input file no longer exists".into(),
-            );
+        if let Some(gone) = job.sources().into_iter().find(|p| !p.is_file()) {
+            let msg = if job.inputs.is_empty() {
+                "Input file no longer exists".into()
+            } else {
+                format!(
+                    "Source file no longer exists: {}",
+                    gone.file_name().unwrap_or_default().to_string_lossy()
+                )
+            };
+            return finish(g, JobStatus::Failed, Some(ErrorKind::MissingInput), msg);
         }
-        let taken: HashSet<PathBuf> = g
-            .procs
-            .values()
-            .map(|p| p.plan.final_path.clone())
-            .collect();
-        let plan = match output::plan(&job, &g.settings, &taken) {
+        let taken: HashSet<PathBuf> = g.procs.values().flat_map(|p| p.plan.reserved()).collect();
+        let plan = match T::plan(&job, &g.settings, &taken) {
             Ok(p) => p,
             Err(PlanError::Exists(p)) => {
                 let name = p
@@ -670,11 +800,8 @@ impl Engine {
             );
         }
 
-        let spec = json!({
-            "input": job.input,
-            "output": plan.partial_path,
-            "options": g.settings.ocrmypdf_options(plan.sidecar_partial.as_deref()),
-        });
+        let mut spec = T::worker_spec(&job, &plan, &g.settings);
+        spec["tool"] = Value::from(T::ID);
         let mut cmd = rt.command(&rt.python);
         cmd.arg(&rt.worker)
             .arg(spec.to_string())
@@ -691,7 +818,7 @@ impl Engine {
                     g,
                     JobStatus::Failed,
                     Some(ErrorKind::Crashed),
-                    format!("Could not start OCR worker: {e}"),
+                    format!("Could not start the {} worker: {e}", T::NAME),
                 );
             }
         };
@@ -706,8 +833,7 @@ impl Engine {
         j.stage = Some("Starting".into());
         j.message = None;
         j.error_kind = None;
-        j.output = None;
-        j.output_size = None;
+        j.clear_results();
         let attempt = j.attempts;
 
         let log = g.logs.entry(id).or_default();
@@ -718,7 +844,7 @@ impl Engine {
         );
         push_capped(
             log,
-            format!("── output: {}", plan.final_path.display()),
+            format!("── output: {}", plan.output.display()),
             LOG_CAP,
         );
 
@@ -727,11 +853,14 @@ impl Engine {
             id,
             Proc {
                 pid,
+                units,
                 plan,
                 kill: None,
                 last_activity_ms: 0,
                 suspended: false,
                 done: None,
+                done_extra: None,
+                artifacts: Vec::new(),
                 last_errors: VecDeque::new(),
             },
         );
@@ -765,6 +894,7 @@ impl Engine {
             me.on_exit(id, status);
             me.notify.notify_one();
         });
+        true
     }
 
     // ------------------------------------------------------------ worker I/O
@@ -792,7 +922,7 @@ impl Engine {
                 {
                     j.pages = Some(j.pages.unwrap_or(0).max(t as u32));
                 }
-                let (start, _) = stage_span(&desc);
+                let (start, _) = T::stage_span(&desc);
                 j.progress = j.progress.max(start);
                 j.stage = Some(desc);
                 j.stage_total = total.filter(|t| *t > 0.0);
@@ -803,7 +933,7 @@ impl Engine {
                 let total = v["total"].as_f64().filter(|t| *t > 0.0).or(j.stage_total);
                 j.stage_current = cur;
                 if let (Some(t), Some(desc)) = (total, j.stage.as_deref()) {
-                    let (a, b) = stage_span(desc);
+                    let (a, b) = T::stage_span(desc);
                     j.progress = j.progress.max(a + (b - a) * (cur / t).clamp(0.0, 1.0));
                 }
             }
@@ -821,10 +951,16 @@ impl Engine {
                     push_capped(log, format!("[{level}] {l}"), LOG_CAP);
                 }
             }
+            "artifact" => {
+                if let Some(path) = v["path"].as_str() {
+                    p.artifacts.push(PathBuf::from(path));
+                }
+            }
             "done" => {
                 let code = v["code"].as_i64().unwrap_or(15) as i32;
                 let msg = v["msg"].as_str().unwrap_or("").to_string();
                 p.done = Some((code, msg));
+                p.done_extra = v.get("extra").filter(|e| !e.is_null()).cloned();
             }
             _ => {}
         }
@@ -850,28 +986,20 @@ impl Engine {
     fn on_exit(&self, id: u64, status: Option<ExitStatus>) {
         let mut g = self.lock();
         let g = &mut *g;
-        let Some(p) = g.procs.remove(&id) else { return };
+        let Some(mut p) = g.procs.remove(&id) else {
+            return;
+        };
+        self.shared.scheduler.release(p.units);
         g.changed.insert(id);
         g.dirty = true;
-        let max_retries = g.settings.max_retries;
-        let stall = g.settings.stall_timeout_min;
+        let max_retries = g.settings.run.max_retries;
+        let stall = g.settings.run.stall_timeout_min;
         let Some(j) = g.jobs.get_mut(&id) else {
             p.plan.discard();
             return;
         };
         j.finished_at = Some(now_ms());
         j.stage = None;
-
-        let detail = |fallback: &str| -> String {
-            let from_done = p
-                .done
-                .as_ref()
-                .map(|d| d.1.clone())
-                .filter(|m| !m.is_empty());
-            from_done
-                .or_else(|| p.last_errors.back().cloned())
-                .unwrap_or_else(|| fallback.to_string())
-        };
 
         // (retryable, kind, message)
         let failure: Option<(bool, ErrorKind, String)> = match p.kill {
@@ -893,115 +1021,96 @@ impl Engine {
                 format!("No progress for {stall} min — stopped"),
             )),
             None => {
-                let code = p
-                    .done
-                    .as_ref()
-                    .map(|d| d.0)
-                    .or_else(|| status.and_then(|s| s.code()));
-                // Strict PDF/A with the internal backend exits 10 without
-                // writing anything; without a partial file it is a failure.
-                let pdfa_unconverted =
-                    code == Some(10) && !p.plan.partial_path.is_file();
-                match code {
-                    Some(10) if pdfa_unconverted => Some((
-                        false,
-                        ErrorKind::Other,
-                        "Can't be made into valid PDF/A — choose Auto or Plain PDF format".into(),
-                    )),
-                    Some(0) | Some(10) => match p.plan.commit(&j.input) {
+                #[cfg(unix)]
+                let signal = {
+                    use std::os::unix::process::ExitStatusExt;
+                    status.and_then(|s| s.signal())
+                };
+                #[cfg(not(unix))]
+                let signal: Option<i32> = None;
+                let (done_code, done_msg) = p.done.clone().unzip();
+                let exit = WorkerExit {
+                    code: done_code.or_else(|| status.and_then(|s| s.code())),
+                    signal,
+                    detail: done_msg
+                        .filter(|m| !m.is_empty())
+                        .or_else(|| p.last_errors.back().cloned()),
+                    extra: p.done_extra.clone(),
+                    artifacts: std::mem::take(&mut p.artifacts),
+                };
+                let mut outcome = T::map_exit(&exit, &p.plan);
+                if matches!(outcome, ExitOutcome::Done { .. }) {
+                    let taken: HashSet<PathBuf> =
+                        g.procs.values().flat_map(|p| p.plan.reserved()).collect();
+                    match T::finalize(j, &mut p.plan, &exit, &g.settings, &taken) {
+                        Ok(()) => {}
+                        Err(PlanError::Exists(path)) => {
+                            let name = path.file_name().unwrap_or_default().to_string_lossy();
+                            outcome = ExitOutcome::Skipped {
+                                kind: ErrorKind::OutputExists,
+                                message: format!("Output already exists: {name}"),
+                                extra: exit.extra.clone(),
+                            };
+                        }
+                        Err(PlanError::Other(e)) => {
+                            outcome = ExitOutcome::Failed {
+                                retryable: true,
+                                kind: ErrorKind::OutputError,
+                                message: e,
+                            };
+                        }
+                    }
+                }
+                match outcome {
+                    ExitOutcome::Done { message, extra } => match p.plan.commit(&j.input) {
                         Ok(note) => {
                             j.status = JobStatus::Done;
                             j.progress = 1.0;
-                            j.output = Some(p.plan.final_path.clone());
-                            j.output_size =
-                                std::fs::metadata(&p.plan.final_path).ok().map(|m| m.len());
-                            j.message = if code == Some(10) {
-                                Some("Saved as regular PDF (PDF/A conversion failed)".into())
-                            } else {
-                                note
-                            };
+                            j.output = Some(p.plan.output.clone());
+                            if p.plan.partial_dir.is_some() {
+                                j.outputs = p
+                                    .plan
+                                    .artifacts
+                                    .iter()
+                                    .map(|a| a.final_path.clone())
+                                    .collect();
+                            }
+                            j.output_size = p.plan.output_size();
+                            j.message = message.or(note);
+                            j.extra = extra;
                             None
                         }
                         Err(e) => Some((true, ErrorKind::OutputError, e)),
                     },
-                    Some(6) => {
+                    ExitOutcome::Skipped {
+                        kind,
+                        message,
+                        extra,
+                    } => {
                         p.plan.discard();
+                        j.extra = extra;
                         j.status = JobStatus::Skipped;
-                        j.error_kind = Some(ErrorKind::AlreadyHasText);
-                        j.message = Some(
-                            "Already has text (choose Skip/Redo/Force mode to process it)".into(),
-                        );
+                        j.error_kind = Some(kind);
+                        j.message = Some(message);
                         None
                     }
-                    // Worker-specific code: input has a digital signature.
-                    Some(20) => {
-                        p.plan.discard();
-                        j.status = JobStatus::Skipped;
-                        j.error_kind = Some(ErrorKind::DigitallySigned);
-                        j.message = Some(
-                            "Digitally signed — turn on “Process signed PDFs” to OCR it (breaks the signature)"
-                                .into(),
-                        );
-                        None
-                    }
-                    Some(8) => Some((
-                        false,
-                        ErrorKind::Encrypted,
-                        "Encrypted or password-protected PDF".into(),
-                    )),
-                    Some(2) => Some((
-                        false,
-                        ErrorKind::InvalidInput,
-                        detail("Invalid or unsupported PDF"),
-                    )),
-                    Some(1) | Some(9) => Some((
-                        false,
-                        ErrorKind::Other,
-                        format!("Invalid OCR settings: {}", detail("bad arguments")),
-                    )),
-                    Some(3) => {
-                        let m = detail("A required OCR component is missing");
+                    ExitOutcome::Failed {
+                        retryable,
+                        kind,
+                        message,
+                    } => Some((retryable, kind, message)),
+                    ExitOutcome::Fatal { message } => {
                         // Every remaining file would fail the same way: stop and tell the user.
                         p.plan.discard();
                         j.reset_to_queued();
                         j.attempts = j.attempts.saturating_sub(1);
-                        j.message = Some(m.clone());
+                        j.message = Some(message.clone());
                         if g.state == QueueState::Running {
                             g.state = QueueState::Paused;
                         }
-                        g.fatal = Some(m);
+                        g.fatal = Some(message);
                         g.meta_changed = true;
                         None
-                    }
-                    Some(4) => Some((
-                        true,
-                        ErrorKind::OutputError,
-                        detail("Output PDF failed validation"),
-                    )),
-                    Some(5) => Some((true, ErrorKind::OutputError, detail("File access error"))),
-                    Some(c) => Some((
-                        true,
-                        ErrorKind::Other,
-                        format!("{} (exit {c})", detail("OCR failed")),
-                    )),
-                    None => {
-                        #[cfg(unix)]
-                        let sig = {
-                            use std::os::unix::process::ExitStatusExt;
-                            status.and_then(|s| s.signal())
-                        };
-                        #[cfg(not(unix))]
-                        let sig: Option<i32> = None;
-                        Some((
-                            true,
-                            ErrorKind::Crashed,
-                            match sig {
-                                Some(s) => {
-                                    format!("Worker crashed (signal {s}) — possibly out of memory")
-                                }
-                                None => "Worker exited unexpectedly".into(),
-                            },
-                        ))
                     }
                 }
             }
@@ -1033,7 +1142,7 @@ impl Engine {
         let mut g = self.lock();
         let g = &mut *g;
         let dt_ms = dt.as_millis() as u64;
-        let limit_ms = g.settings.stall_timeout_min as u64 * 60_000;
+        let limit_ms = g.settings.run.stall_timeout_min as u64 * 60_000;
         for (id, p) in g.procs.iter_mut() {
             let Some(j) = g.jobs.get_mut(id) else {
                 continue;
@@ -1072,14 +1181,16 @@ impl Engine {
         drop(g);
 
         if !upserts.is_empty() || !removed.is_empty() {
-            self.sink
-                .emit("engine://jobs", json_of(&JobsEvent { upserts, removed }));
+            self.sink.emit(
+                &event::<T>("jobs"),
+                json_of(&JobsEvent { upserts, removed }),
+            );
         }
         if let Some(m) = meta {
-            self.sink.emit("engine://meta", json_of(&m));
+            self.sink.emit(&event::<T>("meta"), json_of(&m));
         }
         if let Some(f) = finished {
-            self.sink.emit("engine://finished", json_of(&f));
+            self.sink.emit(&event::<T>("finished"), json_of(&f));
             self.sink.attention();
         }
     }
@@ -1102,7 +1213,190 @@ impl Engine {
     }
 }
 
-fn resume_locked(g: &mut Inner) {
+/// The tool-independent face of an [`Engine`], so the app can keep every
+/// tool's engine in one map and route commands by tool id.
+/// A queued (or finished, not running) group for editing.
+fn editable<T: Tool>(g: &mut Inner<T>, id: u64) -> Result<&mut Job, String> {
+    let j = g.jobs.get_mut(&id).ok_or("No such group")?;
+    if j.status.is_active() {
+        return Err("Can't change a group while it is being merged".into());
+    }
+    Ok(j)
+}
+
+/// Replace a group's files (an empty group is removed), refreshing its
+/// representative input and total size; a finished group is queued again.
+fn set_group_files<T: Tool>(g: &mut Inner<T>, id: u64, files: Vec<PathBuf>) {
+    if files.is_empty() {
+        g.jobs.shift_remove(&id);
+        g.logs.remove(&id);
+        g.changed.remove(&id);
+        g.removed.push(id);
+        g.dirty = true;
+        return;
+    }
+    let Some(j) = g.jobs.get_mut(&id) else { return };
+    j.size_bytes = files
+        .iter()
+        .map(|p| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0))
+        .sum();
+    j.input = files[0].clone();
+    j.inputs = files;
+    if j.status.is_finished() {
+        j.reset_to_queued();
+    }
+    g.changed.insert(id);
+    g.dirty = true;
+}
+
+/// Add Merge groups: in single-merge mode files join the open (queued)
+/// group; in bulk mode each folder is a new group. Returns (files added,
+/// duplicates).
+fn add_groups<T: Tool>(
+    g: &mut Inner<T>,
+    new: Vec<groups::NewGroup>,
+    rule: Grouping,
+) -> (usize, usize) {
+    let (mut added, mut duplicates) = (0, 0);
+    for ng in new {
+        let open = (!rule.per_folder)
+            .then(|| {
+                g.jobs
+                    .values()
+                    .rev()
+                    .find(|j| j.status == JobStatus::Queued && !j.inputs.is_empty())
+                    .map(|j| j.id)
+            })
+            .flatten();
+        if let Some(id) = open {
+            let mut files = g.jobs[&id].inputs.clone();
+            for (p, _) in ng.files {
+                if files.contains(&p) {
+                    duplicates += 1;
+                } else {
+                    files.push(p);
+                    added += 1;
+                }
+            }
+            set_group_files(g, id, files);
+            continue;
+        }
+        let files: Vec<PathBuf> = ng.files.iter().map(|(p, _)| p.clone()).collect();
+        if g.jobs.values().any(|j| j.inputs == files) {
+            duplicates += files.len();
+            continue;
+        }
+        let id = g.next_id;
+        g.next_id += 1;
+        let mut j = Job::new(
+            id,
+            files[0].clone(),
+            ng.base,
+            ng.files.iter().map(|f| f.1).sum(),
+        );
+        j.inputs = files;
+        j.name = Some(ng.name);
+        j.group_dir = ng.group_dir;
+        added += j.inputs.len();
+        g.jobs.insert(id, j);
+        g.changed.insert(id);
+    }
+    (added, duplicates)
+}
+
+pub trait QueueControl: Send + Sync {
+    fn tool_id(&self) -> &'static str;
+    fn start(&self) -> Result<(), String>;
+    fn pause(&self);
+    fn stop(&self);
+    fn cancel(&self, ids: &[u64]);
+    fn retry(&self, ids: &[u64]);
+    fn retry_failed(&self);
+    fn remove(&self, ids: &[u64]);
+    fn prioritize(&self, ids: &[u64]);
+    fn clear(&self, statuses: &[JobStatus]);
+    /// [`Snapshot`] as JSON (its settings type differs per tool).
+    fn snapshot(&self) -> Value;
+    fn job_log(&self, id: u64) -> Vec<String>;
+    fn add_paths(&self, paths: Vec<PathBuf>) -> AddResult;
+    /// Merge groups; see [`Engine::set_inputs`].
+    fn set_inputs(&self, id: u64, inputs: Vec<PathBuf>) -> Result<(), String>;
+    fn move_inputs(&self, from: u64, to: Option<u64>, paths: Vec<PathBuf>) -> Result<(), String>;
+    fn set_target(&self, id: u64, target: Option<PathBuf>) -> Result<(), String>;
+    /// Replace the settings with the UI's JSON; missing keys take defaults.
+    fn set_settings_json(&self, settings: Value) -> Result<(), String>;
+    fn is_busy(&self) -> bool;
+    fn shutdown(&self);
+}
+
+impl<T: Tool> QueueControl for Engine<T> {
+    fn tool_id(&self) -> &'static str {
+        T::ID
+    }
+    fn start(&self) -> Result<(), String> {
+        Engine::start(self)
+    }
+    fn pause(&self) {
+        Engine::pause(self)
+    }
+    fn stop(&self) {
+        Engine::stop(self)
+    }
+    fn cancel(&self, ids: &[u64]) {
+        Engine::cancel(self, ids)
+    }
+    fn retry(&self, ids: &[u64]) {
+        Engine::retry(self, ids)
+    }
+    fn retry_failed(&self) {
+        Engine::retry_failed(self)
+    }
+    fn remove(&self, ids: &[u64]) {
+        Engine::remove(self, ids)
+    }
+    fn prioritize(&self, ids: &[u64]) {
+        Engine::prioritize(self, ids)
+    }
+    fn clear(&self, statuses: &[JobStatus]) {
+        Engine::remove_with_status(self, statuses)
+    }
+    fn snapshot(&self) -> Value {
+        json_of(&Engine::snapshot(self))
+    }
+    fn job_log(&self, id: u64) -> Vec<String> {
+        Engine::job_log(self, id)
+    }
+    fn add_paths(&self, paths: Vec<PathBuf>) -> AddResult {
+        Engine::add_paths(self, paths)
+    }
+    fn set_inputs(&self, id: u64, inputs: Vec<PathBuf>) -> Result<(), String> {
+        Engine::set_inputs(self, id, inputs)
+    }
+    fn move_inputs(&self, from: u64, to: Option<u64>, paths: Vec<PathBuf>) -> Result<(), String> {
+        Engine::move_inputs(self, from, to, paths)
+    }
+    fn set_target(&self, id: u64, target: Option<PathBuf>) -> Result<(), String> {
+        Engine::set_target(self, id, target)
+    }
+    fn set_settings_json(&self, settings: Value) -> Result<(), String> {
+        let mut base = serde_json::to_value(T::default_settings()).unwrap_or_default();
+        if let (Some(b), Value::Object(o)) = (base.as_object_mut(), settings) {
+            b.extend(o);
+        }
+        let s = serde_json::from_value::<ToolSettings<T::Settings>>(base)
+            .map_err(|e| format!("Invalid settings: {e}"))?;
+        Engine::set_settings(self, s);
+        Ok(())
+    }
+    fn is_busy(&self) -> bool {
+        Engine::is_busy(self)
+    }
+    fn shutdown(&self) {
+        Engine::shutdown(self)
+    }
+}
+
+fn resume_locked<T: Tool>(g: &mut Inner<T>) {
     g.state = QueueState::Running;
     let ids: Vec<u64> = g.procs.keys().copied().collect();
     for id in ids {
@@ -1118,7 +1412,7 @@ fn resume_locked(g: &mut Inner) {
     }
 }
 
-fn meta_of(g: &Inner) -> Meta {
+fn meta_of<T: Tool>(g: &Inner<T>) -> Meta<ToolSettings<T::Settings>> {
     Meta {
         state: g.state,
         fatal: g.fatal.clone(),
@@ -1126,7 +1420,7 @@ fn meta_of(g: &Inner) -> Meta {
     }
 }
 
-fn persist_json(g: &Inner) -> Vec<u8> {
+fn persist_json<T: Tool>(g: &Inner<T>) -> Vec<u8> {
     let p = Persisted {
         version: 1,
         settings: g.settings.clone(),
@@ -1136,10 +1430,25 @@ fn persist_json(g: &Inner) -> Vec<u8> {
         in_flight: g
             .procs
             .values()
-            .map(|p| (p.pid, p.plan.partial_path.clone()))
+            .map(|p| InFlight::V2 {
+                pid: p.pid,
+                partials: p.plan.partials(),
+            })
             .collect(),
     };
     serde_json::to_vec(&p).unwrap_or_default()
+}
+
+/// Settings from the UI or a state file: missing keys take the tool's
+/// defaults (not the generic ones), then every part sanitizes itself.
+pub fn load_settings<T: Tool>(v: Value) -> ToolSettings<T::Settings> {
+    let mut base = serde_json::to_value(T::default_settings()).unwrap_or_default();
+    if let (Some(b), Value::Object(o)) = (base.as_object_mut(), v) {
+        b.extend(o);
+    }
+    serde_json::from_value::<ToolSettings<T::Settings>>(base)
+        .unwrap_or_else(|_| T::default_settings())
+        .sanitized()
 }
 
 async fn read_lines<R: AsyncRead + Unpin>(r: R, mut f: impl FnMut(String)) {
@@ -1157,6 +1466,124 @@ async fn read_lines<R: AsyncRead + Unpin>(r: R, mut f: impl FnMut(String)) {
     }
 }
 
+/// `engine://{tool}/{name}`: each tool's events are namespaced.
+pub fn event<T: Tool>(name: &str) -> String {
+    format!("engine://{}/{name}", T::ID)
+}
+
 fn json_of<T: Serialize>(v: &T) -> Value {
     serde_json::to_value(v).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// A state file written by v0.1 (copied from a real install, paths
+    /// anonymised): the new settings layout must read it and write back the
+    /// same flat shape.
+    const V1: &str = include_str!("../tests/fixtures/v1-ocr-queue.json");
+
+    #[test]
+    fn reads_and_round_trips_v1_state_file() {
+        let raw: Value = serde_json::from_str(V1).unwrap();
+        let p: Persisted<crate::model::Settings> = serde_json::from_str(V1).unwrap();
+        assert_eq!(p.jobs.len(), 3);
+        assert_eq!(p.settings.run.parallel_files, 4);
+        assert_eq!(p.settings.tool.jobs_per_file, 4);
+        assert_eq!(p.settings.output.suffix, "_ocr");
+        assert_eq!(p.in_flight.len(), 1);
+
+        // Settings: same flat keys and values, plus fields added since v0.1
+        // with their defaults.
+        let mut expected = raw["settings"].clone();
+        expected["invalidateSignatures"] = json!(false);
+        assert_eq!(serde_json::to_value(&p.settings).unwrap(), expected);
+
+        // Whole file: everything v0.1 wrote survives a save.
+        let back = serde_json::to_value(&p).unwrap();
+        for key in ["version", "next_id", "state", "in_flight"] {
+            assert_eq!(back[key], raw[key], "{key}");
+        }
+        for (a, b) in back["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .zip(raw["jobs"].as_array().unwrap())
+        {
+            for (k, v) in b.as_object().unwrap() {
+                assert_eq!(&a[k], v, "job field {k}");
+            }
+        }
+    }
+
+    #[test]
+    fn missing_settings_take_the_tools_defaults() {
+        let s =
+            load_settings::<crate::tools::ocr::Ocr>(json!({ "parallelFiles": 2, "suffix": "" }));
+        assert_eq!(s.run.parallel_files, 2);
+        assert_eq!(s.output.suffix, "_ocr");
+        assert_eq!(s.tool.languages, vec!["eng".to_string()]);
+        // Garbage falls back to defaults instead of losing the queue.
+        let s = load_settings::<crate::tools::ocr::Ocr>(json!({ "parallelFiles": "many" }));
+        assert_eq!(s.output.suffix, "_ocr");
+    }
+
+    #[test]
+    fn queue_control_routes_to_the_engine() {
+        struct Null;
+        impl EventSink for Null {
+            fn emit(&self, _: &str, _: Value) {}
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let e: Arc<dyn QueueControl> = Engine::<crate::tools::ocr::Ocr>::new(
+            Null,
+            dir.path().to_path_buf(),
+            Err("none".into()),
+        );
+        assert_eq!(e.tool_id(), "ocr");
+        e.set_settings_json(json!({ "parallelFiles": 5, "suffix": "_x" }))
+            .unwrap();
+        let snap = e.snapshot();
+        assert_eq!(snap["settings"]["parallelFiles"], 5);
+        assert_eq!(snap["settings"]["suffix"], "_x");
+        assert_eq!(snap["settings"]["mode"], "skip");
+        assert!(
+            e.set_settings_json(json!({ "parallelFiles": "x" }))
+                .is_err()
+        );
+        assert_eq!(e.start(), Err("none".into()));
+        assert!(!e.is_busy());
+    }
+
+    #[test]
+    fn crash_leftovers_are_deleted_on_next_launch() {
+        struct Null;
+        impl EventSink for Null {
+            fn emit(&self, _: &str, _: Value) {}
+        }
+        let state = tempfile::tempdir().unwrap();
+        let files = tempfile::tempdir().unwrap();
+        let f = files.path();
+        let v1 = f.join(".a_ocr.1.bpt-partial.pdf");
+        let dir = f.join(".doc.2.bpt-partial");
+        std::fs::write(&v1, b"x").unwrap();
+        std::fs::write(v1.with_extension("txt"), b"x").unwrap();
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("doc_1.pdf"), b"x").unwrap();
+        // pid 0 never names one of our workers, so nothing is killed.
+        let saved = json!({
+            "version": 1, "settings": {}, "jobs": [], "next_id": 3, "state": "idle",
+            "in_flight": [[0, v1], { "pid": 0, "partials": [dir] }],
+        });
+        std::fs::write(state.path().join("ocr-queue.json"), saved.to_string()).unwrap();
+        let _e = Engine::<crate::tools::ocr::Ocr>::new(
+            Null,
+            state.path().to_path_buf(),
+            Err("x".into()),
+        );
+        assert!(!v1.exists() && !v1.with_extension("txt").exists());
+        assert!(!dir.exists());
+    }
 }

@@ -1,5 +1,6 @@
-//! Locates the bundled OCR runtime (Python + ocrmypdf, Tesseract) and builds
-//! the environment the worker processes run with.
+//! Locates the bundled runtime (Python with ocrmypdf, pikepdf, pypdfium2...,
+//! plus Tesseract and pngquant) and builds the environment every tool's
+//! worker processes run with.
 //!
 //! Ghostscript is deliberately not shipped: pages are rasterized with pdfium
 //! (pypdfium2) and PDF/A is produced by pikepdf (see `Settings::ocrmypdf_options`).
@@ -12,7 +13,8 @@
 //!   bin/               tesseract, pngquant (+ their DLLs on Windows)
 //!   lib/               relocated dylibs (macOS)
 //!   tessdata/          *.traineddata
-//! worker/              bpt_ocr_worker.py + progress plugin
+//! worker/              bpt_worker.py, bpt_ops/ (one module per tool),
+//!                      ocrmypdf progress plugin
 //! ```
 
 use std::ffi::OsString;
@@ -22,9 +24,10 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
 #[derive(Debug, Clone)]
-pub struct OcrRuntime {
+pub struct Runtime {
     pub root: PathBuf,
     pub python: PathBuf,
+    /// The worker entry point every tool launches with its job spec.
     pub worker: PathBuf,
     pub env: Vec<(OsString, OsString)>,
 }
@@ -63,7 +66,7 @@ fn candidate_roots(app: &AppHandle) -> Vec<PathBuf> {
     v
 }
 
-pub fn locate(app: &AppHandle) -> Result<OcrRuntime, String> {
+pub fn locate(app: &AppHandle) -> Result<Runtime, String> {
     let mut tried = Vec::new();
     for base in candidate_roots(app) {
         // BPT_RUNTIME_DIR may point at the runtime dir itself or its parent.
@@ -79,19 +82,20 @@ pub fn locate(app: &AppHandle) -> Result<OcrRuntime, String> {
                 root.join("../worker"),
             ]
             .into_iter()
-            .find(|d| d.join("bpt_ocr_worker.py").is_file());
+            .find(|d| d.join("bpt_worker.py").is_file());
             let Some(worker_dir) = worker_dir else {
-                return Err(format!(
-                    "OCR worker script not found near {}",
-                    root.display()
-                ));
+                return Err(format!("Worker script not found near {}", root.display()));
             };
-            return Ok(OcrRuntime::from_dirs(&root, &worker_dir));
+            return Ok(Runtime::from_dirs(&root, &worker_dir));
         }
     }
     Err(format!(
-        "Bundled OCR runtime not found. Run scripts/bundle-runtime-{}. Looked in: {}",
-        if cfg!(windows) { "windows.ps1" } else { "macos.sh" },
+        "Bundled runtime not found. Run scripts/bundle-runtime-{}. Looked in: {}",
+        if cfg!(windows) {
+            "windows.ps1"
+        } else {
+            "macos.sh"
+        },
         tried.join(", ")
     ))
 }
@@ -134,13 +138,53 @@ fn build_env(root: &Path) -> Vec<(OsString, OsString)> {
     ]
 }
 
-impl OcrRuntime {
+/// Prints a JSON list of page counts (null where unreadable) for the JSON
+/// list of paths on stdin.
+const PAGE_COUNTS_PY: &str = r#"
+import json, sys
+import pypdfium2 as pdfium
+out = []
+for p in json.load(sys.stdin):
+    try:
+        d = pdfium.PdfDocument(p); out.append(len(d)); d.close()
+    except Exception:
+        out.append(None)
+print(json.dumps(out))
+"#;
+
+impl Runtime {
+    /// Page counts of PDFs (None where unreadable), in one Python run.
+    pub fn page_counts(&self, paths: &[PathBuf]) -> Result<Vec<Option<u32>>, String> {
+        use std::io::Write;
+        use std::process::Stdio;
+        if paths.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut child = self
+            .std_command(&self.python)
+            .args(["-I", "-c", PAGE_COUNTS_PY])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        let input = serde_json::to_vec(paths).map_err(|e| e.to_string())?;
+        child
+            .stdin
+            .take()
+            .ok_or("no stdin")?
+            .write_all(&input)
+            .map_err(|e| e.to_string())?;
+        let out = child.wait_with_output().map_err(|e| e.to_string())?;
+        serde_json::from_slice(&out.stdout).map_err(|e| format!("page count failed: {e}"))
+    }
+
     pub fn from_dirs(root: &Path, worker_dir: &Path) -> Self {
         let root = dunce::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-        OcrRuntime {
+        Runtime {
             env: build_env(&root),
             python: root.join(PY_REL),
-            worker: worker_dir.join("bpt_ocr_worker.py"),
+            worker: worker_dir.join("bpt_worker.py"),
             root,
         }
     }
@@ -213,10 +257,10 @@ impl OcrRuntime {
             self.version_of(self.root.join("bin").join(tess_name), &["--version"]),
         );
         let missing: Vec<&str> = [("ocrmypdf", &ocr), ("Tesseract", &tess)]
-        .iter()
-        .filter(|(_, v)| v.is_none())
-        .map(|(n, _)| *n)
-        .collect();
+            .iter()
+            .filter(|(_, v)| v.is_none())
+            .map(|(n, _)| *n)
+            .collect();
         RuntimeInfo {
             ok: missing.is_empty(),
             root: Some(self.root.display().to_string()),

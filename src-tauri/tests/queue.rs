@@ -12,7 +12,8 @@ use std::time::{Duration, Instant};
 
 use bulk_pdf_toolbox_lib::engine::{Engine, EventSink, QueueState};
 use bulk_pdf_toolbox_lib::model::{ErrorKind, Job, JobStatus, OcrMode, Settings};
-use bulk_pdf_toolbox_lib::runtime::OcrRuntime;
+use bulk_pdf_toolbox_lib::runtime::Runtime;
+use bulk_pdf_toolbox_lib::tools::ocr::Ocr;
 use serde_json::Value;
 
 #[derive(Clone, Default)]
@@ -37,14 +38,20 @@ fn manifest() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-fn runtime() -> Option<OcrRuntime> {
+fn runtime() -> Option<Runtime> {
     let root = manifest().join("resources/runtime");
-    let py = if cfg!(windows) { "python/python.exe" } else { "python/bin/python3" };
+    let py = if cfg!(windows) {
+        "python/python.exe"
+    } else {
+        "python/bin/python3"
+    };
     if !root.join(py).is_file() {
-        eprintln!("SKIP: bundled runtime missing; run scripts/bundle-runtime-macos.sh / -windows.ps1");
+        eprintln!(
+            "SKIP: bundled runtime missing; run scripts/bundle-runtime-macos.sh / -windows.ps1"
+        );
         return None;
     }
-    Some(OcrRuntime::from_dirs(
+    Some(Runtime::from_dirs(
         &root,
         &manifest().join("resources/worker"),
     ))
@@ -52,7 +59,7 @@ fn runtime() -> Option<OcrRuntime> {
 
 /// Generate scanned-looking PDFs with the bundled Python + Pillow.
 fn make_pdfs(
-    rt: &OcrRuntime,
+    rt: &Runtime,
     dir: &Path,
     count: usize,
     pages: usize,
@@ -92,7 +99,7 @@ for i in range(n):
         .collect()
 }
 
-fn pdf_text(rt: &OcrRuntime, pdf: &Path) -> String {
+fn pdf_text(rt: &Runtime, pdf: &Path) -> String {
     let out = rt
         .std_command(&rt.python)
         .args(["-c", "import sys; from pdfminer.high_level import extract_text; print(extract_text(sys.argv[1]))"])
@@ -103,19 +110,19 @@ fn pdf_text(rt: &OcrRuntime, pdf: &Path) -> String {
 }
 
 struct Harness {
-    engine: Arc<Engine>,
+    engine: Arc<Engine<Ocr>>,
     events: Recorder,
     state_dir: tempfile::TempDir,
     files: tempfile::TempDir,
-    _rt: OcrRuntime,
+    _rt: Runtime,
 }
 
 impl Harness {
-    fn new(rt: OcrRuntime, settings: Settings) -> Self {
+    fn new(rt: Runtime, settings: Settings) -> Self {
         let state_dir = tempfile::tempdir().unwrap();
         let files = tempfile::tempdir().unwrap();
         let events = Recorder::default();
-        let engine = Engine::new(
+        let engine = Engine::<Ocr>::new(
             events.clone(),
             state_dir.path().to_path_buf(),
             Ok(rt.clone()),
@@ -181,7 +188,10 @@ fn tree_frozen(pid: u32) -> Option<bool> {
 #[cfg(unix)]
 fn tree_states(pid: u32) -> (Option<bool>, Vec<String>) {
     let st = group_states(pid);
-    ((!st.is_empty()).then(|| st.iter().all(|s| s.starts_with('T'))), st)
+    (
+        (!st.is_empty()).then(|| st.iter().all(|s| s.starts_with('T'))),
+        st,
+    )
 }
 
 /// Windows: every thread of the worker process is in the Suspended wait state.
@@ -246,13 +256,18 @@ fn group_states(pgid: u32) -> Vec<String> {
 }
 
 fn base_settings() -> Settings {
-    Settings {
-        parallel_files: 3,
-        jobs_per_file: 1,
-        output_type: "pdf".into(),
-        optimize: 0,
-        ..Settings::default()
-    }
+    settings(|_| {})
+}
+
+/// Fast, deterministic settings for tests, adjusted by `f`.
+fn settings(f: impl FnOnce(&mut Settings)) -> Settings {
+    let mut s = Settings::default();
+    s.run.parallel_files = 3;
+    s.tool.jobs_per_file = 1;
+    s.tool.output_type = "pdf".into();
+    s.tool.optimize = 0;
+    f(&mut s);
+    s
 }
 
 #[test]
@@ -288,9 +303,9 @@ fn bulk_happy_path() {
     assert!(text.contains("quick brown fox"), "OCR text missing: {text}");
     assert!(partials_in(h.files.path()).is_empty());
     assert!(
-        h.events.count("engine://finished") >= 1 || {
+        h.events.count("engine://ocr/finished") >= 1 || {
             std::thread::sleep(Duration::from_millis(400));
-            h.events.count("engine://finished") >= 1
+            h.events.count("engine://ocr/finished") >= 1
         }
     );
 
@@ -313,13 +328,7 @@ fn bulk_happy_path() {
 #[test]
 fn pause_suspends_process_tree_and_resume_continues() {
     let Some(rt) = runtime() else { return };
-    let h = Harness::new(
-        rt.clone(),
-        Settings {
-            parallel_files: 2,
-            ..base_settings()
-        },
-    );
+    let h = Harness::new(rt.clone(), settings(|s| s.run.parallel_files = 2));
     make_pdfs(&rt, h.files.path(), 3, 6, 300, "big");
     h.engine.add_paths(vec![h.files.path().to_path_buf()]);
     h.engine.start().unwrap();
@@ -372,13 +381,7 @@ fn pause_suspends_process_tree_and_resume_continues() {
 #[test]
 fn stop_requeues_in_flight_and_cleans_partials() {
     let Some(rt) = runtime() else { return };
-    let h = Harness::new(
-        rt.clone(),
-        Settings {
-            parallel_files: 2,
-            ..base_settings()
-        },
-    );
+    let h = Harness::new(rt.clone(), settings(|s| s.run.parallel_files = 2));
     make_pdfs(&rt, h.files.path(), 4, 4, 300, "stop");
     h.engine.add_paths(vec![h.files.path().to_path_buf()]);
     h.engine.start().unwrap();
@@ -409,13 +412,7 @@ fn stop_requeues_in_flight_and_cleans_partials() {
 #[test]
 fn cancel_running_and_queued() {
     let Some(rt) = runtime() else { return };
-    let h = Harness::new(
-        rt.clone(),
-        Settings {
-            parallel_files: 1,
-            ..base_settings()
-        },
-    );
+    let h = Harness::new(rt.clone(), settings(|s| s.run.parallel_files = 1));
     let inputs = make_pdfs(&rt, h.files.path(), 3, 4, 300, "cancel");
     h.engine.add_paths(inputs);
     h.engine.start().unwrap();
@@ -444,11 +441,10 @@ fn error_states_are_classified() {
     let Some(rt) = runtime() else { return };
     let h = Harness::new(
         rt.clone(),
-        Settings {
-            mode: OcrMode::Default,
-            max_retries: 1,
-            ..base_settings()
-        },
+        settings(|s| {
+            s.tool.mode = OcrMode::Default;
+            s.run.max_retries = 1;
+        }),
     );
     let d = h.files.path();
     let good = make_pdfs(&rt, d, 1, 1, 150, "good").remove(0);
@@ -539,7 +535,7 @@ fn error_states_are_classified() {
 }
 
 /// Mark a PDF as signed the way ocrmypdf detects it (AcroForm /SigFlags bit 1).
-fn mark_signed(rt: &OcrRuntime, src: &Path, dst: &Path) {
+fn mark_signed(rt: &Runtime, src: &Path, dst: &Path) {
     let st = rt
         .std_command(&rt.python)
         .args(["-c", "import sys,pikepdf; p=pikepdf.open(sys.argv[1]); p.Root.AcroForm=pikepdf.Dictionary(Fields=pikepdf.Array(), SigFlags=3); p.save(sys.argv[2])"])
@@ -556,10 +552,7 @@ fn signed_pdfs_skip_unless_allowed() {
     for allow in [false, true] {
         let h = Harness::new(
             rt.clone(),
-            Settings {
-                invalidate_signatures: allow,
-                ..base_settings()
-            },
+            settings(|s| s.tool.invalidate_signatures = allow),
         );
         let d = h.files.path();
         let plain = make_pdfs(&rt, d, 1, 1, 150, "plain").remove(0);
@@ -591,10 +584,7 @@ fn missing_language_pauses_queue_with_fatal_error() {
     let Some(rt) = runtime() else { return };
     let h = Harness::new(
         rt.clone(),
-        Settings {
-            languages: vec!["klingon".into()],
-            ..base_settings()
-        },
+        settings(|s| s.tool.languages = vec!["klingon".into()]),
     );
     make_pdfs(&rt, h.files.path(), 3, 1, 100, "lang");
     h.engine.add_paths(vec![h.files.path().to_path_buf()]);
@@ -615,13 +605,7 @@ fn missing_language_pauses_queue_with_fatal_error() {
 #[test]
 fn queue_survives_restart() {
     let Some(rt) = runtime() else { return };
-    let h = Harness::new(
-        rt.clone(),
-        Settings {
-            parallel_files: 1,
-            ..base_settings()
-        },
-    );
+    let h = Harness::new(rt.clone(), settings(|s| s.run.parallel_files = 1));
     make_pdfs(&rt, h.files.path(), 3, 3, 300, "persist");
     h.engine.add_paths(vec![h.files.path().to_path_buf()]);
     h.engine.start().unwrap();
@@ -630,7 +614,7 @@ fn queue_survives_restart() {
     assert!(h.engine.active_pids().is_empty());
 
     let events = Recorder::default();
-    let e2 = Engine::new(events, h.state_dir.path().to_path_buf(), Ok(rt.clone()));
+    let e2 = Engine::<Ocr>::new(events, h.state_dir.path().to_path_buf(), Ok(rt.clone()));
     let s = e2.snapshot();
     assert_eq!(s.jobs.len(), 3);
     assert_eq!(
@@ -639,14 +623,14 @@ fn queue_survives_restart() {
         "offers Resume, never auto-starts"
     );
     assert!(s.jobs.iter().all(|j| j.status == JobStatus::Queued));
-    assert_eq!(s.meta.settings.parallel_files, 1, "settings persisted");
+    assert_eq!(s.meta.settings.run.parallel_files, 1, "settings persisted");
     assert!(partials_in(h.files.path()).is_empty());
 }
 
 #[test]
 fn start_without_runtime_is_an_error() {
     let dir = tempfile::tempdir().unwrap();
-    let e = Engine::new(
+    let e = Engine::<Ocr>::new(
         Recorder::default(),
         dir.path().to_path_buf(),
         Err("no runtime".into()),
@@ -658,11 +642,10 @@ fn start_without_runtime_is_an_error() {
 fn folder_mode_requires_output_dir() {
     let dir = tempfile::tempdir().unwrap();
     let Some(rt) = runtime() else { return };
-    let e = Engine::new(Recorder::default(), dir.path().to_path_buf(), Ok(rt));
-    e.set_settings(Settings {
-        output_mode: bulk_pdf_toolbox_lib::model::OutputMode::Folder,
-        ..Settings::default()
-    });
+    let e = Engine::<Ocr>::new(Recorder::default(), dir.path().to_path_buf(), Ok(rt));
+    let mut s = Settings::default();
+    s.output.output_mode = bulk_pdf_toolbox_lib::model::OutputMode::Folder;
+    e.set_settings(s);
     assert!(e.start().is_err());
 }
 
@@ -672,13 +655,7 @@ fn folder_mode_requires_output_dir() {
 #[test]
 fn reaps_workers_left_stopped_by_a_crash() {
     let Some(rt) = runtime() else { return };
-    let h = Harness::new(
-        rt.clone(),
-        Settings {
-            parallel_files: 1,
-            ..base_settings()
-        },
-    );
+    let h = Harness::new(rt.clone(), settings(|s| s.run.parallel_files = 1));
     make_pdfs(&rt, h.files.path(), 1, 4, 300, "crash");
     h.engine.add_paths(vec![h.files.path().to_path_buf()]);
     h.engine.start().unwrap();
@@ -689,7 +666,7 @@ fn reaps_workers_left_stopped_by_a_crash() {
     assert!(!group_states(pid).is_empty());
 
     // Simulate a crash: no shutdown(), just a new engine on the same state dir.
-    let e2 = Engine::new(
+    let e2 = Engine::<Ocr>::new(
         Recorder::default(),
         h.state_dir.path().to_path_buf(),
         Ok(rt.clone()),
@@ -705,4 +682,58 @@ fn reaps_workers_left_stopped_by_a_crash() {
     assert_eq!(s.jobs[0].status, JobStatus::Queued);
     // Old engine's supervisor sees its child die; don't let it confuse the test.
     h.engine.stop();
+}
+
+/// D1: two engines on one CPU budget never run more than it allows.
+#[test]
+fn engines_share_the_cpu_budget() {
+    use bulk_pdf_toolbox_lib::shared::{Scheduler, Shared};
+    let Some(rt) = runtime() else { return };
+    let shared = Shared {
+        scheduler: Arc::new(Scheduler::new(2)),
+        ..Shared::new()
+    };
+    let files = tempfile::tempdir().unwrap();
+    let mut engines = Vec::new();
+    for name in ["a", "b"] {
+        let state = tempfile::tempdir().unwrap();
+        let e = Engine::<Ocr>::with_shared(
+            Recorder::default(),
+            state.path().to_path_buf(),
+            Ok(rt.clone()),
+            shared.clone(),
+        );
+        // Each file wants the whole budget.
+        e.set_settings(settings(|s| s.tool.jobs_per_file = 2));
+        e.spawn_loops();
+        let dir = files.path().join(name);
+        std::fs::create_dir(&dir).unwrap();
+        make_pdfs(&rt, &dir, 2, 1, 150, name);
+        e.add_paths(vec![dir]);
+        engines.push((e, state));
+    }
+    for (e, _) in &engines {
+        e.start().unwrap();
+    }
+    let deadline = Instant::now() + Duration::from_secs(180);
+    let mut max_running = 0;
+    loop {
+        let snaps: Vec<_> = engines.iter().map(|(e, _)| e.snapshot()).collect();
+        let running: usize = snaps
+            .iter()
+            .map(|s| count(&s.jobs, JobStatus::Running))
+            .sum();
+        max_running = max_running.max(running);
+        assert!(shared.scheduler.used() <= 2);
+        if snaps.iter().all(|s| count(&s.jobs, JobStatus::Done) == 2) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "timed out");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(
+        max_running, 1,
+        "one 2-unit file at a time across both tools"
+    );
+    assert_eq!(shared.scheduler.used(), 0);
 }
