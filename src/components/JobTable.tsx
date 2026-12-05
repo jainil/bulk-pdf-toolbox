@@ -321,7 +321,12 @@ const Row = memo(function Row({
             <button className="icon-btn" title="Open" onClick={() => safe(api.openPath(j.output!))}>
               <Icon name="open" />
             </button>
-            <button className="icon-btn" title={`Show in ${FILE_MANAGER}`} onClick={() => safe(api.revealPath(j.output!))}>
+            <button
+              className="icon-btn"
+              title={`Show in ${FILE_MANAGER}`}
+              // A set in its own folder (Split): open that folder.
+              onClick={() => safe(j.outputs.length > 0 && j.output !== j.outputs[0] ? api.openPath(j.output!) : api.revealPath(j.output!))}
+            >
               <Icon name="reveal" />
             </button>
           </>

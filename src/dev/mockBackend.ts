@@ -24,7 +24,7 @@ const DEFAULTS: Record<ToolId, Record<string, unknown>> = {
     preset: "balanced", targetDpi: 150, jpegQuality: 75, pngquant: true, pngquantQuality: [65, 80],
     removeMetadata: false, removeThumbnails: true, invalidateSignatures: false, ...out("_compressed"), ...run,
   },
-  split: { ...out(""), ...run },
+  split: { mode: "every", every: 1, ranges: "", template: "{name}_{n}", folderPerFile: false, ...out(""), ...run },
   merge: { ...out(""), ...run },
 };
 
@@ -66,6 +66,14 @@ function finish(tool: ToolId, j: Job) {
       j.output = j.input.replace(/\.pdf$/, "_compressed.pdf");
       j.outputSize = Math.round(j.sizeBytes * (0.3 + (j.id % 5) * 0.12));
       break;
+    case "split": {
+      const dir = j.input.replace(/\.pdf$/, "");
+      j.outputs = Array.from({ length: j.pages }, (_, i) => `${dir}/${dir.split("/").pop()}_${String(i + 1).padStart(2, "0")}.pdf`);
+      j.output = dir;
+      j.extra = { pageCount: j.pages, partCount: j.pages };
+      j.message = `${j.pages} parts`;
+      break;
+    }
     case "extract":
       j.output = j.input.replace(/\.pdf$/, ".txt");
       j.outputSize = Math.round(j.sizeBytes * 0.02);
@@ -93,6 +101,13 @@ function seed() {
   add(ocr, mk("nda_signed.pdf", "skipped", { errorKind: "digitally_signed", message: "Digitally signed — turn on “Process signed PDFs” to OCR it (breaks the signature)" }));
   add(ocr, mk("scan_broken.pdf", "failed", { attempts: 2, errorKind: "invalid_input", message: "Invalid or unsupported PDF: unable to find trailer dictionary" }));
   for (let i = 0; i < 3; i++) add(ocr, mk(`board_minutes_${i + 1}.pdf`, "running", { stage: "OCR", stageTotal: 12, pages: 12 }));
+  const sp = queue("split");
+  for (let i = 0; i < 4; i++) {
+    const j = mk(`contract_${i}.pdf`, "queued");
+    if (i < 2) finish("split", j);
+    add(sp, j);
+  }
+  add(sp, mk("no_outline.pdf", "skipped", { errorKind: "no_bookmarks", message: "No bookmarks — choose another way to split" }));
   const cx = queue("compress");
   for (let i = 0; i < 5; i++) {
     const j = mk(`scan_${i}.pdf`, "queued");
@@ -158,6 +173,13 @@ export function installMockBackend() {
       switch (cmd) {
         case "get_snapshot":
           return { ...meta(q), jobs: all() };
+        case "validate_ranges": {
+          const r = String(a.ranges ?? "").split(/[,;]/).map((x) => x.trim()).filter(Boolean);
+          if (!r.length) throw "Enter at least one page range, e.g. 1-3, 4-";
+          const bad = r.find((x) => !/^(odd|even|last|\d*\s*-?\s*(\d+|last)?)$/i.test(x) || /^0/.test(x));
+          if (bad) throw `“${bad}” isn't a page range`;
+          return r.length;
+        }
         case "runtime_info":
           return { ok: true, root: "/Applications/Bulk PDF Toolbox.app/Contents/Resources/runtime", error: null, ocrmypdf: "17.14.2", tesseract: "5.5.4", languages: ["deu", "eng", "fra", "hin", "spa"], supportsSuspend: true };
         case "start":

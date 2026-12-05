@@ -362,10 +362,10 @@ architecture.
       the signature. Warn and don't block (D5).
 
 **UI**
-- [ ] **6.13** Mode picker, a range input with live validation, the naming
+- [x] **6.13** Mode picker, a range input with live validation, the naming
       template with a preview from the first selected file
       (`invoice_01.pdf … invoice_07.pdf`), and a "Parts" column.
-- [ ] **6.14** The row's "Reveal" opens the parts folder, or the first part when
+- [x] **6.14** The row's "Reveal" opens the parts folder, or the first part when
       there's no folder.
 
 **Tests**

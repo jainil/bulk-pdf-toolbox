@@ -294,3 +294,7 @@ h1, h2, h3, h4, p, dl, dd { margin: 0; }
 }
 .radio-list label:has(small) { align-items: flex-start; }
 .radio-list label:has(small) input { margin-top: 2px; }
+.field-block { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.settings input.invalid { border-color: var(--err); }
+.error-text { color: var(--err); }
+.settings small.preview { display: block; margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, monospace; font-size: 11px; }

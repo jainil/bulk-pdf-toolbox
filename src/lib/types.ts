@@ -14,6 +14,7 @@ export type ErrorKind =
   | "already_has_text"
   | "no_text"
   | "no_savings"
+  | "no_bookmarks"
   | "digitally_signed"
   | "output_exists"
   | "output_error"
@@ -102,6 +103,14 @@ export interface CompressSettings extends OutputSettings, RunSettings {
   removeMetadata: boolean;
   removeThumbnails: boolean;
   invalidateSignatures: boolean;
+}
+
+export interface SplitSettings extends OutputSettings, RunSettings {
+  mode: "every" | "ranges" | "pages" | "bookmarks";
+  every: number;
+  ranges: string;
+  template: string;
+  folderPerFile: boolean;
 }
 
 export interface Meta<S = Settings> {

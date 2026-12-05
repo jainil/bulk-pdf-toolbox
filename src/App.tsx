@@ -8,11 +8,12 @@ import type { ToolProps, ToolStatus } from "./components/QueueTool";
 import { OcrTool } from "./tools/ocr/OcrTool";
 import { ExtractTool } from "./tools/extract/ExtractTool";
 import { CompressTool } from "./tools/compress/CompressTool";
+import { SplitTool } from "./tools/split/SplitTool";
 
 const TOOLS: { id: ToolId; name: string; icon: string; ready: boolean; Component?: (p: ToolProps) => React.ReactNode }[] = [
   { id: "ocr", name: "Bulk OCR", icon: "ocr", ready: true, Component: OcrTool },
   { id: "merge", name: "Merge", icon: "merge", ready: false },
-  { id: "split", name: "Split", icon: "split", ready: false },
+  { id: "split", name: "Split", icon: "split", ready: false, Component: SplitTool },
   { id: "compress", name: "Compress", icon: "compress", ready: true, Component: CompressTool },
   { id: "extract", name: "Extract text", icon: "text", ready: true, Component: ExtractTool },
 ];

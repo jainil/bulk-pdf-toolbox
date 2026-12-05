@@ -34,6 +34,8 @@ export interface SettingsPanelProps<S> {
   locked: boolean;
   onChange: (s: S) => void;
   onClose: () => void;
+  /** First selected file (else the first queued one), for previews. */
+  sample?: Job;
 }
 
 /** A tool's queue at a glance, for the sidebar. */
@@ -453,6 +455,7 @@ export function QueueTool<S extends RunSettings>({
             settings={meta.settings}
             runtime={runtime}
             locked={stats.c.running + stats.c.paused > 0}
+            sample={selectedJobs[0] ?? jobs[0]}
             onClose={() => setShowSettings(false)}
             onChange={(s) => {
               setMeta({ ...meta, settings: s });

@@ -106,7 +106,8 @@ export function OutputSection<S extends OutputSettings>({
   settings: S;
   onChange: (s: S) => void;
   modes?: OutputMode[];
-  suffixPlaceholder: string;
+  /** Omit to hide the suffix field (outputs named another way). */
+  suffixPlaceholder?: string;
   replaceInfo?: string;
   title?: string;
   children?: ReactNode;
@@ -125,7 +126,7 @@ export function OutputSection<S extends OutputSettings>({
               <input type="radio" checked={s.outputMode === "suffix"} onChange={() => set("outputMode", "suffix")} />
               Next to original
             </label>
-            {s.outputMode === "suffix" && (
+            {s.outputMode === "suffix" && suffixPlaceholder !== undefined && (
               <div className="indent inline-field">
                 <span className="muted">Name ends with</span>
                 <input value={s.suffix} onChange={(e) => set("suffix", e.target.value)} placeholder={suffixPlaceholder} />

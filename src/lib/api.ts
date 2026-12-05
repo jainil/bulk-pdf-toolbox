@@ -27,6 +27,8 @@ export type ToolApi<S = any> = ReturnType<typeof toolApi<S>>;
 export const api = {
   runtimeInfo: () => invoke<RuntimeInfo>("runtime_info"),
   openPath: (path: string) => invoke<void>("open_path", { path }),
+  /** Split: number of parts a range list makes, or the syntax error. */
+  validateRanges: (ranges: string) => invoke<number>("validate_ranges", { ranges }),
   revealPath: (path: string) => invoke<void>("reveal_path", { path }),
   quit: () => invoke<void>("quit_app"),
 };
